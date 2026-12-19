@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#FFF4E4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1B1426" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<!-- "default": the status bar is opaque and iOS picks readable text for it in both themes; the page
+     starts below it, so env(safe-area-inset-top) is 0 there and the 8px minimum applies. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Brickle">
+<meta name="description" content="Brickle: drag pieces onto the board, fill rows and columns to clear them, and chain clears into combos.">
+<title>Brickle</title>
+<script>
+  // Pre-paint theme from the stored setting so a forced day/night theme never flashes the other one.
+  try {
+    var t = JSON.parse(localStorage.getItem('brickle:settings')).d.theme;
+    if (t === 'day' || t === 'night') {
+      document.documentElement.setAttribute('data-theme', t);
+      var c = t === 'day' ? '#FFF4E4' : '#1B1426';
+      var m = document.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < m.length; i++) m[i].setAttribute('content', c);
+    }
+  } catch (e) {}
+</script>
+<!-- Self-hosted fonts (fonts/OFL.txt), preloaded so the HUD paints in them from the start. -->
+<link rel="preload" href="fonts/lilita-one-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/screens.css">
+<!-- The whole module graph, fetched in parallel instead of as an import waterfall.
+     tests/ui/markup.test.mjs fails when this list drifts from the real graph. -->
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/core/index.js">
+<link rel="modulepreload" href="js/core/constants.js">
+<link rel="modulepreload" href="js/core/shapes.js">
+<link rel="modulepreload" href="js/core/rng.js">
+<link rel="modulepreload" href="js/core/board.js">
+<link rel="modulepreload" href="js/core/scoring.js">
+<link rel="modulepreload" href="js/core/generator.js">
+<link rel="modulepreload" href="js/core/game.js">
+<link rel="modulepreload" href="js/render/index.js">
+<link rel="modulepreload" href="js/render/renderer.js">
+<link rel="modulepreload" href="js/render/layout.js">
+<link rel="modulepreload" href="js/render/theme.js">
+<link rel="modulepreload" href="js/render/sprites.js">
+<link rel="modulepreload" href="js/render/particles.js">
+<link rel="modulepreload" href="js/render/dirty.js">
+<link rel="modulepreload" href="js/input/index.js">
+<link rel="modulepreload" href="js/input/input.js">
+<link rel="modulepreload" href="js/input/controller.js">
+<link rel="modulepreload" href="js/input/math.js">
+<link rel="modulepreload" href="js/audio/index.js">
+<link rel="modulepreload" href="js/audio/audio.js">
+<link rel="modulepreload" href="js/audio/sounds.js">
+<link rel="modulepreload" href="js/audio/pitch.js">
+<link rel="modulepreload" href="js/audio/plan.js">
+<link rel="modulepreload" href="js/audio/haptics.js">
+<link rel="modulepreload" href="js/audio/synth.js">
+<link rel="modulepreload" href="js/audio/music.js">
+<link rel="modulepreload" href="js/ui/index.js">
+<link rel="modulepreload" href="js/ui/ui.js">
+<link rel="modulepreload" href="js/ui/hud.js">
+<link rel="modulepreload" href="js/ui/coach.js">
+<link rel="modulepreload" href="js/ui/format.js">
+<link rel="modulepreload" href="js/meta/index.js">
+<link rel="modulepreload" href="js/meta/meta.js">
+<link rel="modulepreload" href="js/meta/util.js">
+<link rel="modulepreload" href="js/meta/schema.js">
+<link rel="modulepreload" href="js/meta/records.js">
+<link rel="modulepreload" href="js/meta/daily.js">
+<link rel="modulepreload" href="js/meta/achievements.js">
+<link rel="modulepreload" href="js/meta/storage.js">
+<link rel="modulepreload" href="js/meta/backup.js">
+<link rel="modulepreload" href="js/ai/index.js">
+<link rel="modulepreload" href="js/ai/search.js">
+<link rel="modulepreload" href="js/ai/bits.js">
+<link rel="modulepreload" href="js/ai/evaluate.js">
+<link rel="modulepreload" href="js/ai/solvable.js">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.6L14.7 8.88L21.51 9.51L16.37 14.02L17.88 20.69L12 17.2L6.12 20.69L7.63 14.02L2.49 9.51L9.3 8.88Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.6" y="4.5" width="4.6" height="15" rx="2"/><rect x="13.8" y="4.5" width="4.6" height="15" rx="2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 4.9v14.2c0 1 1.1 1.6 1.9 1L20 13c.7-.5.7-1.5 0-2L9.4 3.9c-.8-.6-1.9 0-1.9 1z"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 10.2a7.6 7.6 0 0 1 13.4-4"/><path d="M18.7 2.6v4.3h-4.3"/><path d="M19.6 13.8a7.6 7.6 0 0 1-13.4 4"/><path d="M5.3 21.4v-4.3h4.3"/></g></symbol>
+    <symbol id="i-hint" viewBox="0 0 24 24"><path d="M12 2.6a6.9 6.9 0 0 0-4.2 12.4c.6.5 1 1.2 1 2v.5h6.4V17c0-.8.4-1.5 1-2A6.9 6.9 0 0 0 12 2.6z"/><rect x="8.8" y="18.6" width="6.4" height="2.8" rx="1.4"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 12.5A7.3 7.3 0 1 0 7.2 6.8"/><path d="M6.6 2.6v4.6h4.6"/></g></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6.8 3.4h10.4v5.4a5.2 5.2 0 0 1-10.4 0z"/><path d="M7 5.6H4.5v1.2a3.4 3.4 0 0 0 3 3.4M17 5.6h2.5v1.2a3.4 3.4 0 0 1-3 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><rect x="10.6" y="13" width="2.8" height="4.4"/><rect x="7.4" y="17.2" width="9.2" height="3.6" rx="1.4"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.8 4.8 7.8 12l7 7.2" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12.4 2.2c.7 3.3-1.7 5-3.4 7.1-1.4 1.8-2.4 3.5-2.4 5.6a5.6 5.6 0 0 0 11.2 0c0-2.4-1.2-4.4-2.5-5.8-.2 1.3-.9 2.3-2 2.8.4-3.5-.2-6.9-.9-9.7z"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3.4 7.8l4.4 3.9L12 5l4.2 6.7 4.4-3.9-1.7 9.8H5.1z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><rect x="5" y="18.8" width="14" height="2.6" rx="1.2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect x="3.6" y="5" width="16.8" height="15.6" rx="3.6"/><path d="M3.6 10h16.8M8 2.8v4M16 2.8v4"/></g></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2v11.2M8 7.1l4-3.9 4 3.9"/><path d="M8.6 10.2H7.2a2.2 2.2 0 0 0-2.2 2.2v6.2a2.2 2.2 0 0 0 2.2 2.2h9.6a2.2 2.2 0 0 0 2.2-2.2v-6.2a2.2 2.2 0 0 0-2.2-2.2h-1.4"/></g></symbol>
+    <symbol id="i-addbox" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.8" y="3.8" width="16.4" height="16.4" rx="4"/><path d="M12 8.2v7.6M8.2 12h7.6"/></g></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8.6" y="8.6" width="12" height="12" rx="3"/><path d="M15.4 5.4v-.2a2 2 0 0 0-2-2H5.4a2 2 0 0 0-2 2v8.2a2 2 0 0 0 2 2h.2"/></g></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3.5 9.4v5.2c0 .6.4 1 1 1h3l4.3 3.7c.6.5 1.5.1 1.5-.7V5.4c0-.8-.9-1.2-1.5-.7L7.5 8.4h-3c-.6 0-1 .4-1 1z"/><path d="M16.4 8.6a5 5 0 0 1 0 6.8M19.2 6a8.8 8.8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9.2 17.4V6l10-2.4v11.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><circle cx="6.4" cy="17.4" r="3"/><circle cx="16.4" cy="15.2" r="3"/></symbol>
+    <symbol id="i-buzz" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><rect x="7.6" y="3.4" width="8.8" height="17.2" rx="2.6"/><path d="M3.6 8.6v6.8M20.4 8.6v6.8"/></g></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.8 14.8A8.2 8.2 0 0 1 9.2 4.2a8.4 8.4 0 1 0 10.6 10.6z"/></symbol>
+    <symbol id="i-finger" viewBox="0 0 24 24"><path d="M9.6 3.2a1.8 1.8 0 0 1 3.6 0V10l4.6.8c1.4.3 2.4 1.6 2.2 3l-.8 5.2a3.6 3.6 0 0 1-3.6 3h-4.6c-1 0-2-.5-2.6-1.3L4.2 15.6a1.7 1.7 0 0 1 2.6-2.2l2.8 2.4z" fill="#fff" stroke="#22113A" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="g-tile-star" viewBox="0 0 10 10"><rect x=".35" y=".7" width="9.3" height="9" rx="2.1" fill="currentColor"/><rect x=".35" y=".7" width="9.3" height="9" rx="2.1" fill="#000" opacity=".24"/><rect x=".35" y=".35" width="9.3" height="8.2" rx="2.1" fill="currentColor"/><rect x="1.7" y="1.15" width="6.6" height="1.5" rx=".75" fill="#fff" opacity=".38"/><path d="M5 2.6L5.85 4.43L7.85 4.64L6.38 6.05L6.82 8.01L5 7.0L3.18 8.01L3.62 6.05L2.15 4.64L4.15 4.43Z" fill="#fff" stroke="#fff" stroke-width=".5" stroke-linejoin="round" opacity=".95"/></symbol>
+  </defs>
+</svg>
+
+<!-- The board is the product. The canvas fills the whole column; the HUD and the power-up bar float
+     over it and pass touches through wherever they have no control. -->
+<main id="game" class="game">
+  <div id="col" class="col">
+    <canvas id="stage" aria-label="Game board. Drag pieces from the tray onto the board. Keys 1, 2 and 3 pick a piece, arrows move it, Enter places it." tabindex="0"></canvas>
+    <div id="coach" class="coach" aria-hidden="true"></div>
+    <div class="frame">
+      <header id="hud" class="hud">
+        <button id="btn-menu" class="icon-btn hud__menu" type="button" aria-label="Pause and menu"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
+        <div class="hud__score">
+          <span class="sr-only">Score</span>
+          <span id="hud-score" class="score">0</span>
+          <span id="hud-best" class="best is-empty"><svg class="i" aria-hidden="true"><use href="#i-crown"/></svg><span id="hud-best-text"></span></span>
+        </div>
+        <div id="hud-stars" class="stars" role="img" aria-label="0 stars"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><span id="hud-stars-n">0</span></div>
+        <div id="hud-combo" class="combo" aria-hidden="true"><span id="hud-combo-x">×1</span><span class="combo__max">max</span><span class="combo__left"><i></i><i></i><i></i></span></div>
+        <p id="hud-daily" class="daily-chip" hidden><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg><span class="daily-chip__word">Daily ·</span><span id="hud-daily-text"></span></p>
+        <!-- Trophy toasts: one at a time, in the HUD's lower row (never over the score, stars, board,
+             tray or bar), and never in the way of a touch. -->
+        <div id="toasts" class="toasts" aria-live="polite"></div>
+      </header>
+      <!-- The band is where the renderer lays out board + tray. Until the canvas draws its first
+           frame, a CSS copy of the empty board (same geometry, under the canvas) fills it. -->
+      <div id="band" class="band"><div id="board-ph" class="board-ph" aria-hidden="true"></div></div>
+      <nav id="bar" class="bar" aria-label="Power-ups">
+        <p id="tip" class="tip" aria-hidden="true"></p>
+        <button id="btn-hint" class="pw" type="button" aria-disabled="true" aria-label="Hint, costs 1 star"><svg class="i" aria-hidden="true"><use href="#i-hint"/></svg>Hint<span class="pw__cost" aria-hidden="true">1<svg class="i"><use href="#i-star"/></svg></span></button>
+        <button id="btn-swap" class="pw" type="button" aria-disabled="true" aria-label="Swap, costs 3 stars"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg><span id="swap-label">Swap</span><span class="pw__cost" aria-hidden="true">3<svg class="i"><use href="#i-star"/></svg></span></button>
+      </nav>
+    </div>
+  </div>
+</main>
+
+<!-- One menu. Opened by the pause button; it is the only way off the board. -->
+<section id="sheet-menu" class="sheet" data-sheet="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title" inert>
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel sheet__panel--split">
+    <div class="sheet__col">
+    <h2 id="menu-title" class="wordmark" aria-label="Brickle, paused"><span class="wordmark__l" data-l="B" aria-hidden="true"><span class="wordmark__face">B</span></span><span class="wordmark__l" data-l="r" aria-hidden="true"><span class="wordmark__face">r</span></span><span class="wordmark__l" data-l="ı" aria-hidden="true"><span class="wordmark__face">ı</span><svg class="wordmark__dot" viewBox="0 0 10 10"><use href="#g-tile-star"/></svg></span><span class="wordmark__l" data-l="c" aria-hidden="true"><span class="wordmark__face">c</span></span><span class="wordmark__l" data-l="k" aria-hidden="true"><span class="wordmark__face">k</span></span><span class="wordmark__l" data-l="l" aria-hidden="true"><span class="wordmark__face">l</span></span><span class="wordmark__l" data-l="e" aria-hidden="true"><span class="wordmark__face">e</span></span></h2>
+    <button id="m-resume" class="btn btn--primary btn--block" type="button"><svg id="m-resume-icon" class="i" aria-hidden="true"><use href="#i-play"/></svg><span id="m-resume-label">Resume</span></button>
+    <button id="m-new" class="btn btn--block" type="button"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg><span id="m-new-label">New game</span></button>
+    <div id="m-confirm" class="confirm" role="group" aria-labelledby="m-confirm-q" hidden>
+      <p id="m-confirm-q">End this game and start a new one?</p>
+      <button id="m-confirm-no" class="btn" type="button">Keep it</button>
+      <button id="m-confirm-yes" class="btn btn--danger" type="button">New game</button>
+    </div>
+    </div>
+    <div class="sheet__col">
+    <button id="m-daily" class="item" type="button"><svg class="i item__icon" aria-hidden="true"><use href="#i-calendar"/></svg><span class="item__text">Daily puzzle<small id="m-daily-sub"></small></span><span id="m-streak" class="streak" hidden><svg class="i" aria-hidden="true"><use href="#i-flame"/></svg><span id="m-streak-n">0</span></span></button>
+    <button id="m-trophies" class="item" type="button"><svg class="i item__icon" aria-hidden="true"><use href="#i-trophy"/></svg><span class="item__text">Trophies<small id="m-trophies-sub"></small></span></button>
+    <div class="toggles" role="group" aria-label="Settings">
+      <button class="tg" type="button" role="switch" aria-checked="true" data-setting="sfx"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg>Sound</button>
+      <button class="tg" type="button" role="switch" aria-checked="false" data-setting="music"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg>Music</button>
+      <button class="tg" type="button" role="switch" aria-checked="true" data-setting="haptics"><svg class="i" aria-hidden="true"><use href="#i-buzz"/></svg>Vibration</button>
+      <button class="tg" type="button" role="switch" aria-checked="true" data-setting="dark"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg>Dark</button>
+    </div>
+    <p class="links"><button id="m-backup" class="link" type="button">Back up progress</button><button id="m-install" class="link" type="button" hidden>Add to Home Screen</button></p>
+    </div>
+  </div>
+</section>
+
+<section id="sheet-results" class="sheet" data-sheet="results" role="dialog" aria-modal="true" aria-labelledby="r-title" inert>
+  <div class="sheet__scrim"></div>
+  <div class="sheet__panel sheet__panel--split results">
+    <div class="sheet__col">
+    <p id="r-mode" class="results__mode" hidden></p>
+    <h2 id="r-title" class="results__title">Out of room!</h2>
+    <p id="r-score" class="results__score">0</p>
+    <p id="r-best" class="results__best"></p>
+    </div>
+    <div class="sheet__col">
+    <dl id="r-stats" class="results__stats"></dl>
+    <p id="r-trophies" class="results__trophies" hidden></p>
+    <div class="results__actions">
+      <button id="r-menu" class="btn" type="button">Menu</button>
+      <button id="r-again" class="btn btn--primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg>Play again</button>
+    </div>
+    </div>
+    <div id="r-confetti" class="confetti" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section id="sheet-trophies" class="sheet sheet--sub" data-sheet="trophies" role="dialog" aria-modal="true" aria-labelledby="t-title" inert>
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__head"><button class="icon-btn" type="button" data-back aria-label="Back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="t-title">Trophies</h2><span id="t-count" class="sheet__count"></span></div>
+    <ul id="t-grid" class="trophies"></ul>
+  </div>
+</section>
+
+<section id="sheet-backup" class="sheet sheet--sub" data-sheet="backup" role="dialog" aria-modal="true" aria-labelledby="b-title" inert>
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__head"><button class="icon-btn" type="button" data-back aria-label="Back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="b-title">Back up progress</h2></div>
+    <div class="sheet__body sheet__body--split">
+      <div class="sheet__col">
+      <label for="b-code">Your save code. Keep it somewhere safe: it holds your scores, trophies and games.</label>
+      <textarea id="b-code" class="code" readonly rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <button id="b-copy" class="btn btn--block" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span id="b-copy-label">Copy code</span></button>
+      </div>
+      <div class="sheet__col">
+      <label for="b-input">Moving from another phone? Paste its code here.</label>
+      <textarea id="b-input" class="code" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste a save code"></textarea>
+      <button id="b-restore" class="btn btn--block" type="button">Restore</button>
+      <p id="b-msg" class="msg" role="status"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="sheet-install" class="sheet sheet--sub" data-sheet="install" role="dialog" aria-modal="true" aria-labelledby="i-title" inert>
+  <div class="sheet__scrim" data-close></div>
+  <div class="sheet__panel">
+    <div class="sheet__head"><button class="icon-btn" type="button" data-back aria-label="Back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="i-title">Add to Home Screen</h2></div>
+    <ol class="steps">
+      <li>Tap Share in Safari<svg class="i" aria-hidden="true"><use href="#i-share"/></svg></li>
+      <li>Tap Add to Home Screen<svg class="i" aria-hidden="true"><use href="#i-addbox"/></svg></li>
+      <li>Tap Add. Brickle now plays full screen, even offline.</li>
+    </ol>
+    <button class="btn btn--primary btn--block" type="button" data-back>Got it</button>
+  </div>
+</section>
+
+<div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Brickle</title>
+  <!-- Original icon: a row of gummy tiles with one gap, and a starred tile about to drop into it
+       and complete the line. #bg and #art are separate so tools/make-icons.mjs can re-fit the art. -->
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#3A2C56"/>
+      <stop offset="1" stop-color="#1B1426"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <path id="star" d="M0-36 8.8-12.1 34.2-11.1 14.3 4.6 21.2 29.1 0 15-21.2 29.1-14.3 4.6-34.2-11.1-8.8-12.1Z"/>
+  </defs>
+  <rect id="bg" width="512" height="512" rx="116" fill="url(#glow)"/>
+  <g id="art">
+    <!-- the gap -->
+    <rect x="190" y="266" width="132" height="146" rx="32" fill="#2F2445"/>
+    <rect x="193" y="269" width="126" height="140" rx="29" fill="none" stroke="#4A3A6A" stroke-width="6"/>
+    <!-- cherry -->
+    <g transform="translate(44 266)">
+      <rect y="14" width="132" height="132" rx="32" fill="#C42E50"/>
+      <rect width="132" height="132" rx="32" fill="#FF4D6D"/>
+      <rect x="22" y="14" width="88" height="27" rx="13.5" fill="#fff" opacity=".32"/>
+    </g>
+    <!-- tangerine -->
+    <g transform="translate(336 266)">
+      <rect y="14" width="132" height="132" rx="32" fill="#C95F1F"/>
+      <rect width="132" height="132" rx="32" fill="#FF8A3D"/>
+      <rect x="22" y="14" width="88" height="27" rx="13.5" fill="#fff" opacity=".32"/>
+    </g>
+    <!-- shadow cast into the gap -->
+    <rect x="204" y="292" width="110" height="110" rx="28" fill="#0B0712" opacity=".8" filter="url(#soft)"/>
+    <!-- lifted sky tile with a star -->
+    <g transform="translate(256 176) rotate(-8)">
+      <rect x="-66" y="-52" width="132" height="132" rx="32" fill="#2478CC"/>
+      <rect x="-66" y="-66" width="132" height="132" rx="32" fill="#3FA9FF"/>
+      <rect x="-44" y="-52" width="88" height="27" rx="13.5" fill="#fff" opacity=".32"/>
+      <use href="#star" transform="translate(0 5) scale(1.1)" fill="#FFE27A" stroke="#FFE27A" stroke-width="7" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

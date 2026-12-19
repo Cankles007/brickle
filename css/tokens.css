@@ -1,0 +1,145 @@
+/* Brickle design tokens. The renderer reads these with getComputedStyle (see docs/ARCHITECTURE.md
+   "Visual direction"); keep the contract tokens plain hex values.
+   Theme rule: data-theme="night"|"day" on :root forces a theme; with no attribute we follow
+   prefers-color-scheme (light → day, anything else → night). */
+
+/* Self-hosted fonts (latin subsets; licence in fonts/OFL.txt). Both files are preloaded from
+   index.html, so `block` costs no visible time on a normal load and the HUD never repaints in a
+   second font. Nunito is a variable font: one file serves every weight the UI uses (800, 900). */
+@font-face {
+  font-family: "Lilita One";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("../fonts/lilita-one-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: block;
+  src: url("../fonts/nunito-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* --- night (default) --- */
+  --bg: #1B1426;
+  --surface: #261C36;
+  --surface-2: #32264A;
+  --ink: #FFF6E9;
+  --ink-soft: #B9A9CF;
+  --line: #3E3058;
+  --accent: #FFB52E;
+  --accent-ink: #2A1800;
+  --star: #FFD84A;
+  --danger: #FF5D73;
+  --board-bg: #231A33;
+  --cell-empty: #2F2445;
+  --cell-empty-edge: #3A2D55;
+  --tile-1: #FF4D6D;
+  --tile-2: #FF8A3D;
+  --tile-3: #FFD23F;
+  --tile-4: #3DDC97;
+  --tile-5: #3FA9FF;
+  --tile-6: #9B6BFF;
+  --tile-7: #FF7AD9;
+
+  /* UI-only tokens (not read by the renderer) */
+  --on-tile: #22113A;
+  --ink-mute: #B9A9CF;         /* small secondary text: ink-soft, darkened in day for 4.5:1 on surface-2 */
+  --streak: #FF8A3D;
+  --logo-ink: #140E1F;         /* wordmark outline */
+  --scrim: rgba(12, 8, 20, 0.62);
+  --panel-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  --star-ink: #FFD84A;         /* star-coloured text that stays readable on --bg */
+  /* First-paint board placeholder (css/app.css .board-ph): the renderer's frame lip and socket. */
+  --board-lip: #160F21;
+  --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%232F2445'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(8,2,20,0.32)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%233A2D55' stroke-width='2.5'/%3E%3C/svg%3E");
+  color-scheme: dark;
+
+  --font-display: "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --font-body: "Nunito", system-ui, sans-serif;
+
+  /* Springy, quick. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="day"] {
+  --bg: #FFF4E4;
+  --surface: #FFFFFF;
+  --surface-2: #FBE8CF;
+  --ink: #2B1B3D;
+  --ink-soft: #7A6890;
+  --line: #EBD5B8;
+  --accent: #7A3FF2;
+  --accent-ink: #FFFFFF;
+  --star: #F5B400;
+  --danger: #E03A55;
+  --board-bg: #F6E3C8;
+  --cell-empty: #EED6B5;
+  --cell-empty-edge: #E4C8A0;
+  --tile-1: #F2355B;
+  --tile-2: #F57A22;
+  --tile-3: #F2B90F;
+  --tile-4: #1FBF7C;
+  --tile-5: #1E90F0;
+  --tile-6: #8353F0;
+  --tile-7: #F25CC4;
+
+  --logo-ink: #2B1B3D;
+  --ink-mute: #6B5982;
+  --streak: #C2410C;
+  --scrim: rgba(58, 34, 80, 0.32);
+  --panel-shadow: 0 18px 36px rgba(110, 70, 30, 0.22);
+  --star-ink: #A86A00;
+  --board-lip: #DBBB97;
+  --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%23EED6B5'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(120,70,20,0.14)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%23E4C8A0' stroke-width='2.5'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --bg: #FFF4E4;
+    --surface: #FFFFFF;
+    --surface-2: #FBE8CF;
+    --ink: #2B1B3D;
+    --ink-soft: #7A6890;
+    --line: #EBD5B8;
+    --accent: #7A3FF2;
+    --accent-ink: #FFFFFF;
+    --star: #F5B400;
+    --danger: #E03A55;
+    --board-bg: #F6E3C8;
+    --cell-empty: #EED6B5;
+    --cell-empty-edge: #E4C8A0;
+    --tile-1: #F2355B;
+    --tile-2: #F57A22;
+    --tile-3: #F2B90F;
+    --tile-4: #1FBF7C;
+    --tile-5: #1E90F0;
+    --tile-6: #8353F0;
+    --tile-7: #F25CC4;
+
+    --logo-ink: #2B1B3D;
+    --ink-mute: #6B5982;
+    --streak: #C2410C;
+    --scrim: rgba(58, 34, 80, 0.32);
+    --panel-shadow: 0 18px 36px rgba(110, 70, 30, 0.22);
+    --star-ink: #A86A00;
+    --board-lip: #DBBB97;
+    --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%23EED6B5'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(120,70,20,0.14)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%23E4C8A0' stroke-width='2.5'/%3E%3C/svg%3E");
+    color-scheme: light;
+  }
+}
+
+/* Derived "lip" colours for gummy buttons: the same hue, pressed darker. Defined after the theme
+   blocks so they resolve against whichever theme is active. */
+:root {
+  --accent-lip: color-mix(in oklab, var(--accent) 68%, #000);
+  --star-lip: color-mix(in oklab, var(--star) 70%, #6a3a00);
+  --danger-lip: color-mix(in oklab, var(--danger) 66%, #000);
+}
