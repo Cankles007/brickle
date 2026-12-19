@@ -1,12 +1,11 @@
-// Timing budget: bestMove must stay well under 30 ms on a phone. Node on a desktop is roughly
-// 4–6× faster than a mid-range phone, so typical calls must stay under 3 ms here (measured: ~0.5 ms
-// median, ~2 ms worst; Chromium at 6× CPU throttle: ~4 ms median, ~10 ms worst, ~20 ms for the
-// very first, un-JITted call). The max bounds are loose so a GC pause or a busy CI box does not
-// make the test flaky; the medians are what catch a real regression.
+// Timing budget: the simulator calls bestMove once per placement over thousands of games, so typical
+// calls must stay under 3 ms (measured: ~0.5 ms median, ~2 ms worst). The max bounds are loose so a
+// GC pause or a busy CI box does not make the test flaky; the medians are what catch a real
+// regression.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBoard, createRng, SHAPES } from '../../js/core/index.js';
-import { bestMove, analyze } from '../../js/ai/index.js';
+import { bestMove, analyze } from '../../tools/ai/index.js';
 import { stateOf } from './helpers.mjs';
 
 function time(fn, reps) {

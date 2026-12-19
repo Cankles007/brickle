@@ -10,19 +10,18 @@ test('createBoard is empty 8x8 with plain arrays', () => {
   const b = createBoard();
   assert.equal(b.size, BOARD_SIZE);
   assert.equal(b.cells.length, 64);
-  assert.equal(b.stars.length, 64);
-  assert.ok(Array.isArray(b.cells) && Array.isArray(b.stars));
+  assert.deepEqual(Object.keys(b), ['size', 'cells']);
+  assert.ok(Array.isArray(b.cells));
   assert.ok(isEmpty(b));
   assert.equal(filledCount(b), 0);
   assert.notEqual(createBoard().cells, b.cells);
 });
 
 test('cloneBoard copies deeply', () => {
-  const b = boardFrom(['1*']);
+  const b = boardFrom(['15']);
   const c = cloneBoard(b);
   assert.deepEqual(c, b);
   assert.notEqual(c.cells, b.cells);
-  assert.notEqual(c.stars, b.stars);
 });
 
 test('canPlace: bounds, overlap, bad coordinates', () => {
@@ -44,10 +43,10 @@ test('canPlace: bounds, overlap, bad coordinates', () => {
   assert.equal(canPlace(b2, corner, 0, 0), true);
 });
 
-test('placePiece: new board, hue + star copied, argument untouched, throws when invalid', () => {
+test('placePiece: new board, hue copied, argument untouched, throws when invalid', () => {
   const b = createBoard();
   const before = JSON.stringify(b);
-  const p = piece('o2', { hue: 5, star: 2 });
+  const p = piece('o2', { hue: 5 });
   const pBefore = JSON.stringify(p);
   const n = placePiece(b, p, 3, 4);
   assert.notEqual(n, b);
@@ -55,9 +54,7 @@ test('placePiece: new board, hue + star copied, argument untouched, throws when 
   assert.equal(JSON.stringify(p), pBefore);
   assert.equal(filledCount(n), 4);
   for (const [r, c] of [[3, 4], [3, 5], [4, 4], [4, 5]]) assert.equal(n.cells[r * 8 + c], 5);
-  // cells[2] of o2 is [1,0] → board (4,4)
-  assert.equal(n.stars[4 * 8 + 4], 1);
-  assert.equal(n.stars.reduce((a, x) => a + x, 0), 1);
+  assert.deepEqual(Object.keys(n), ['size', 'cells']);
   assert.throws(() => placePiece(n, p, 3, 4));
   assert.throws(() => placePiece(n, p, 7, 7));
 });
@@ -77,15 +74,15 @@ test('findClears finds full rows and columns ascending', () => {
   assert.deepEqual(findClears(createBoard()), { rows: [], cols: [] });
 });
 
-test('applyClears: shared cells reported once, stars carried, input untouched', () => {
+test('applyClears: shared cells reported once with their hue, input untouched', () => {
   const b = boardFrom([
     '2.......',
     '2.......',
     '2.......',
-    '3333*333',
+    '33335333',
     '2.......',
     '2.......',
-    '*.......',
+    '6.......',
     '2.......',
   ]);
   const clears = findClears(b);
@@ -97,14 +94,13 @@ test('applyClears: shared cells reported once, stars carried, input untouched', 
   const keys = new Set(cleared.map((c) => `${c.row},${c.col}`));
   assert.equal(keys.size, 15);
   assert.ok(isEmpty(board));
-  assert.equal(board.stars.reduce((a, x) => a + x, 0), 0);
-  const starred = cleared.filter((c) => c.star).map((c) => [c.row, c.col]);
-  assert.deepEqual(starred.sort(), [[3, 4], [6, 0]].sort());
+  assert.equal(cleared.find((c) => c.row === 3 && c.col === 4).hue, 5);
+  assert.equal(cleared.find((c) => c.row === 6 && c.col === 0).hue, 6);
   const shared = cleared.find((c) => c.row === 3 && c.col === 0);
   assert.equal(shared.hue, 3);
   // row cells first, in order
   assert.deepEqual(cleared.slice(0, 8).map((c) => c.col), [0, 1, 2, 3, 4, 5, 6, 7]);
-  for (const c of cleared) assert.deepEqual(Object.keys(c).sort(), ['col', 'hue', 'row', 'star']);
+  for (const c of cleared) assert.deepEqual(Object.keys(c), ['row', 'col', 'hue']);
 });
 
 test('applyClears: 2 rows + 2 cols clears 28 distinct cells', () => {
@@ -150,7 +146,7 @@ test('validPlacements and fitsAnywhere', () => {
 });
 
 test('isEmpty / filledCount', () => {
-  const b = boardFrom(['1', '.2', '..*']);
+  const b = boardFrom(['1', '.2', '..7']);
   assert.equal(isEmpty(b), false);
   assert.equal(filledCount(b), 3);
 });

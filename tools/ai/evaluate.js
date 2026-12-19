@@ -4,7 +4,7 @@
 import { popcount, arrayToBits } from './bits.js';
 
 /**
- * Tunable weights. Rewards for a placement (lines, points, stars, combo) live here too so the
+ * Tunable weights. Rewards for a placement (lines, points, combo) live here too so the
  * search and the static evaluation are on one scale. Tuned for survival on a harsh benchmark
  * (uniformly weighted random trays, no fairness): ~1300 placements on average vs ~630 for the
  * first guess and ~80 without look-ahead. Raising `transition` was by far the biggest win; bigger
@@ -23,7 +23,6 @@ export const DEFAULT_WEIGHTS = Object.freeze({
   // placement rewards
   line: 12,          // per line cleared (on top of the points and the freed cells)
   points: 0.15,      // per point scored, combo multiplier left out
-  star: 2,           // per star collected (while under MAX_STARS)
   comboLoss: 6,      // per combo level lost by letting the window close
   comboKeep: 2,      // per combo level when a clear keeps a running combo going
   comboCap: 4,       // combo levels beyond this add nothing more to the two above

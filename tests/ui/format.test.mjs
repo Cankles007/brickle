@@ -11,7 +11,6 @@ import {
   milestoneCrossed,
   plural,
   savedScore,
-  comboLabel,
   resultCopy,
 } from '../../js/ui/format.js';
 
@@ -71,10 +70,12 @@ test('comboInfo counts moves left in the combo window', () => {
   assert.equal(comboInfo(3, 5).movesLeft, 0);
   assert.equal(comboInfo(4, 1, 4).movesLeft, 3);
   assert.equal(comboInfo('x', null).active, false);
+  // The combo has no ceiling: the pill shows the real streak.
+  assert.equal(comboInfo(137, 1).multiplier, 137);
 });
 
 test('resultStats picks at most three meaningful numbers', () => {
-  const classic = resultStats({ lines: 1234, bestCombo: 4, maxLines: 3, placed: 88, stars: 6 });
+  const classic = resultStats({ lines: 1234, bestCombo: 4, maxLines: 3, placed: 88 });
   assert.deepEqual(classic.map((r) => r.key), ['lines', 'bestCombo', 'maxLines']);
   assert.deepEqual(classic.map((r) => r.value), ['1,234', '×4', '3 lines']);
   const daily = resultStats({ lines: 2, bestCombo: 0, maxLines: 1 }, { mode: 'daily', dayStreak: 1 });
@@ -108,8 +109,8 @@ test('milestoneCrossed reports the highest milestone crossed', () => {
 });
 
 test('plural', () => {
-  assert.equal(plural(1, 'star'), '1 star');
-  assert.equal(plural(3, 'star'), '3 stars');
+  assert.equal(plural(1, 'day'), '1 day');
+  assert.equal(plural(3, 'day'), '3 days');
   assert.equal(plural(0, 'line'), '0 lines');
 });
 
@@ -119,13 +120,6 @@ test('savedScore digs the score out of likely save shapes', () => {
   assert.equal(savedScore({ game: { score: 20 } }), 20);
   assert.equal(savedScore({ game: { state: { score: 30 } } }), 30);
   assert.equal(savedScore({ game: { v: 1 } }), null);
-});
-
-test('comboLabel caps the shown multiplier and flags the cap', () => {
-  assert.deepEqual(comboLabel(3, 10), { text: '×3', max: false });
-  assert.deepEqual(comboLabel(10, 10), { text: '×10', max: true });
-  assert.deepEqual(comboLabel(14, 10), { text: '×10', max: true });
-  assert.deepEqual(comboLabel('x', 10), { text: '×0', max: false });
 });
 
 test('resultCopy: every end-of-game case says why the game ended and what it means', () => {

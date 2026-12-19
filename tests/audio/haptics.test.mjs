@@ -20,7 +20,7 @@ test('sound → haptic mapping', () => {
   assert.equal(hapticFor('clear', {}), 'clear1');
   assert.equal(hapticFor('allClear'), 'allClear');
   assert.equal(hapticFor('gameOver'), 'gameOver');
-  assert.equal(hapticFor('star'), null);
+  assert.equal(hapticFor('combo'), null);
   assert.equal(hapticFor('nope'), null);
 });
 

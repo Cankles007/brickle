@@ -29,7 +29,6 @@
   body { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; }
   .hud { width: min(100vw, 480px); height: 56px; display: flex; align-items: center; justify-content: space-between;
     padding: 0 18px; font-family: var(--font-display); font-size: 26px; }
-  .hud .stars { color: var(--star); font-size: 20px; }
   #stage { display: block; width: min(100vw, 480px); height: calc(min(100vw, 480px) * 1.42);
     touch-action: none; }
   .tools { width: min(100vw, 480px); display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; }
@@ -48,7 +47,7 @@
 </style>
 </head>
 <body>
-<div class="hud"><span id="score">0</span><span class="stars" id="stars">★ 0</span></div>
+<div class="hud"><span id="score">0</span></div>
 <canvas id="stage"></canvas>
 <div id="bar"></div>
 <div class="tools" id="tools"></div>
@@ -75,52 +74,42 @@ if (params.get('insets')) {
   if (params.has('full')) {
     document.querySelector('.hud').style.height = `${top}px`;
     document.getElementById('bar').style.height = `${bottom}px`;
-    // Stars fly to the HUD counter, which now sits inside the canvas.
-    const st = document.getElementById('stars').getBoundingClientRect();
-    const cr = canvas.getBoundingClientRect();
-    renderer.setStarTarget(st.left + st.width / 2 - cr.left, st.top + st.height / 2 - cr.top);
   }
 }
 renderer.start();
-if (params.has('hudstar')) renderer.setStarTarget(330, -40);
 
 const log = (m) => { document.getElementById('log').textContent = m; };
 function hud() {
   const s = game && game.state;
   document.getElementById('score').textContent = s ? s.score : '-';
-  document.getElementById('stars').textContent = '★ ' + (s ? s.stars : 0);
 }
 
 let uid = 100;
-function piece(shapeId, hue, star = -1) {
+function piece(shapeId, hue) {
   const sh = SHAPE_BY_ID[shapeId];
   if (!sh) throw new Error('no shape ' + shapeId);
-  return { uid: uid++, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols, star };
+  return { uid: uid++, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols };
 }
 
-/**
- * Board from art: one string per row, '.' empty, '1'..'7' hue, lowercase letter a..g = hue 1..7 with star.
- */
+/** Board from art: one string per row, '.' empty, '1'..'7' hue. */
 function board(rows) {
-  const cells = [], stars = [];
+  const cells = [];
   for (let r = 0; r < 8; r++) {
     const line = (rows[r] || '........').padEnd(8, '.');
     for (let c = 0; c < 8; c++) {
       const ch = line[c];
-      if (ch >= '1' && ch <= '7') { cells.push(+ch); stars.push(0); }
-      else if (ch >= 'a' && ch <= 'g') { cells.push(ch.charCodeAt(0) - 96); stars.push(1); }
-      else { cells.push(0); stars.push(0); }
+      cells.push(ch >= '1' && ch <= '7' ? +ch : 0);
     }
   }
-  return { size: 8, cells, stars };
+  return { size: 8, cells };
 }
 
-function make({ rows = [], tray, stars = 0, combo = 0, score = 120, status = 'playing', stuck = false, turn = 5 }) {
+function make({ rows = [], tray, combo = 0, score = 120, status = 'playing', turn = 5 }) {
   const t = tray.map((p) => p || null);
   const data = {
-    v: 1, mode: 'classic', seed: 1234, rng: 99, nextUid: uid + 10, board: board(rows), tray: t,
-    score, combo, sinceClear: 0, stars, status, stuck, turn,
-    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 },
+    v: 2, mode: 'classic', seed: 1234, rng: 99, nextUid: uid + 10, board: board(rows), tray: t,
+    score, combo, sinceClear: 0, status, turn,
+    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, allClears: 0 },
   };
   return Game.deserialize(data);
 }
@@ -128,8 +117,6 @@ function make({ rows = [], tray, stars = 0, combo = 0, score = 120, status = 'pl
 function adopt(g) {
   game = g;
   renderer.reset();
-  renderer.setHint(null);
-  renderer.setSwapMode(false);
   hud();
 }
 
@@ -144,11 +131,11 @@ const FULL = '12345671';
 const SCEN = {
   fresh() { adopt(new Game({ seed: 7 })); },
   mixed() {
-    adopt(make({ rows: ['........', '..33....', '.1a3..5.', '.11.6655', '22..6...', '24..c..7', '444.7777', 'f44...7.'],
-      tray: [piece('c3tl', 5), piece('i5h', 2, 3), piece('o2', 7)], stars: 2 }));
+    adopt(make({ rows: ['........', '..33....', '.113..5.', '.11.6655', '22..6...', '24..3..7', '444.7777', '644...7.'],
+      tray: [piece('c3tl', 5), piece('i5h', 2), piece('o2', 7)] }));
   },
   place() {
-    adopt(make({ rows: ['', '', '', '.....3..', '....33..', '', '', ''], tray: [piece('tdn', 6, 1), piece('i3v', 4), piece('o2', 1)] }));
+    adopt(make({ rows: ['', '', '', '.....3..', '....33..', '', '', ''], tray: [piece('tdn', 6), piece('i3v', 4), piece('o2', 1)] }));
     return act(game.place(0, 5, 2));
   },
   clear1() {
@@ -160,20 +147,20 @@ const SCEN = {
     return act(game.place(0, 6, 5));
   },
   clear3() {
-    adopt(make({ rows: ['', '', '', '', '', '.4b23367', '.2345671', '.654321g'], tray: [piece('i3v', 6, 1), piece('o2', 1), piece('i3h', 5)], stars: 1, combo: 2 }));
+    adopt(make({ rows: ['', '', '', '', '', '.4223367', '.2345671', '.6543217'], tray: [piece('i3v', 6), piece('o2', 1), piece('i3h', 5)], combo: 2 }));
     return act(game.place(0, 5, 0));
   },
   clear4() {
-    adopt(make({ rows: ['', '', '.5......', '.55.....', '1234567.', '2345671.', '3a45671.', '456712b.'], tray: [piece('o2', 5), piece('i4v', 3), piece('dot', 2)], stars: 1, combo: 3 }));
+    adopt(make({ rows: ['', '', '.5......', '.55.....', '1234567.', '2345671.', '3145671.', '4567122.'], tray: [piece('o2', 5), piece('i4v', 3), piece('dot', 2)], combo: 3 }));
     return act(game.place(1, 4, 7));
   },
   combo() {
     adopt(make({ rows: ['', '', '', '', '', '', '', '.2345671'], tray: [piece('dot', 4), piece('o2', 1), piece('i3h', 5)], combo: 5 }));
     return act(game.place(0, 7, 0));
   },
-  comboMax() {
-    // A streak past the cap: points use the capped multiplier, and so must the banner.
-    adopt(make({ rows: ['', '', '', '', '', '', '.2345671', '.2345671'], tray: [piece('i2v', 4), piece('o2', 1), piece('i3h', 5)], combo: 13 }));
+  comboBig() {
+    // A long streak (136 → 137) with a praise word: the widest combo banner.
+    adopt(make({ rows: ['', '', '', '', '', '...6....', '.2345671', '.2345671'], tray: [piece('i2v', 4), piece('o2', 1), piece('i3h', 5)], combo: 136 }));
     return act(game.place(0, 6, 0));
   },
   allclearCombo() {
@@ -181,8 +168,8 @@ const SCEN = {
     return act(game.place(0, 7, 5));
   },
   cross() {
-    // Row and column at once, with stars.
-    adopt(make({ rows: ['...2....', '...3....', '...4....', '...e....', '...6....', '...7....', '12a.5671', '...2....'], tray: [piece('dot', 6), piece('o2', 1), piece('i3h', 5)], stars: 3, combo: 1 }));
+    // Row and column at once.
+    adopt(make({ rows: ['...2....', '...3....', '...4....', '...5....', '...6....', '...7....', '121.5671', '...2....'], tray: [piece('dot', 6), piece('o2', 1), piece('i3h', 5)], combo: 1 }));
     return act(game.place(0, 6, 3));
   },
   allclear() {
@@ -193,26 +180,17 @@ const SCEN = {
     adopt(make({ rows: ['', '', '', '', '', '', '', ''], tray: [null, piece('o2', 3), null] }));
     return act(game.place(1, 2, 2));
   },
-  swap() {
-    adopt(make({ rows: ['', '', '', '', '', '', '', ''], tray: [piece('o3', 3), piece('c3br', 6), piece('dot', 2)], stars: 5 }));
-    return act(game.swap(1));
-  },
-  stuck() {
-    const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
-    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [piece('o3', 3), piece('o2', 6), piece('i5h', 2)], stars: 4 }));
-    return act([{ type: 'stuck' }]);
-  },
   gameover() {
     const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
-    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [piece('dot', 5), piece('o3', 3), piece('o2', 6)], stars: 0 }));
+    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [piece('dot', 5), piece('o3', 3), piece('o2', 6)] }));
     return act(game.place(0, 0, 0));
   },
   restoredOver() {
     const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
-    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [null, piece('o3', 3), piece('o2', 6)], stars: 0, status: 'over' }));
+    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [null, piece('o3', 3), piece('o2', 6)], status: 'over' }));
   },
   dragValid() {
-    adopt(make({ rows: ['', '', '', '', '', '', '12345.71', '65432.17'], tray: [piece('c2br', 4), piece('i2v', 2, 1), piece('i3h', 5)] }));
+    adopt(make({ rows: ['', '', '', '', '', '', '12345.71', '65432.17'], tray: [piece('c2br', 4), piece('i2v', 2), piece('i3h', 5)] }));
     const L = renderer.getLayout();
     const p = game.state.tray[1];
     // Slightly off-grid, like a finger drag would be.
@@ -234,16 +212,8 @@ const SCEN = {
     SCEN.dragInvalid();
     setTimeout(() => renderer.cancelDrag(), 30);
   },
-  hint() {
-    SCEN.mixed();
-    renderer.setHint({ trayIndex: 2, row: 0, col: 0 });
-  },
-  swapMode() {
-    SCEN.mixed();
-    renderer.setSwapMode(true);
-  },
   bigTray() {
-    adopt(make({ rows: [], tray: [piece('i5h', 1), piece('i5v', 4, 2), piece('o3', 6, 4)] }));
+    adopt(make({ rows: [], tray: [piece('i5h', 1), piece('i5v', 4), piece('o3', 6)] }));
   },
   empty() {
     game = null;

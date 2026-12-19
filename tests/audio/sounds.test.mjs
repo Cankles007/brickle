@@ -4,18 +4,21 @@ import {
   SOUNDS, SFX_NAMES, PRESETS, buildNotes, PARTIAL_CEILING_HZ, soundDucks, soundGroup, isFastSound, bakeSpecs, fastKey,
   wholeKey, clearPlan, NOTE_FAMILIES, soundLevel,
 } from '../../js/audio/sounds.js';
+import { planEvents } from '../../js/audio/plan.js';
+import { hapticFor, HAPTICS, patternLength } from '../../js/audio/haptics.js';
+import { COMBO_PITCH_CAP } from '../../js/audio/pitch.js';
 import { seeded } from './fake-audio.mjs';
 
-const CONTRACT = ['pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'star', 'swap', 'hint',
-  'stuck', 'gameOver', 'newBest', 'ui', 'deal', 'achievement'];
+const CONTRACT = ['pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'gameOver', 'newBest', 'ui',
+  'deal', 'achievement'];
 
 test('every contract SfxName has a definition, and nothing extra', () => {
   assert.deepEqual([...SFX_NAMES].sort(), [...CONTRACT].sort());
   assert.deepEqual(Object.keys(SOUNDS).sort(), [...CONTRACT].sort());
 });
 
-const PARAMS = [{}, { lines: 1, combo: 1 }, { lines: 4, combo: 9 }, { count: 4 }, { cells: 1 }, { cells: 9 },
-  { valid: false }, { lines: 'x', combo: null, count: -2, cells: NaN }];
+const PARAMS = [{}, { lines: 1, combo: 1 }, { lines: 4, combo: 9 }, { lines: 4, combo: 500 }, { cells: 1 }, { cells: 9 },
+  { valid: false }, { lines: 'x', combo: null, cells: NaN }];
 
 test('every sound builds sane notes for any params', () => {
   for (const name of CONTRACT) {
@@ -27,7 +30,7 @@ test('every sound builds sane notes for any params', () => {
         assert.ok(preset, `${name}: unknown preset ${n.p}`);
         assert.ok(Number.isFinite(n.t) && n.t >= 0 && n.t < 1.5, `${name}: t ${n.t}`);
         assert.ok(n.g > 0 && n.g <= 0.5, `${name}: gain ${n.g}`);
-        if (preset.voice !== 'noise' && preset.voice !== 'sweep') {
+        if (preset.voice !== 'noise') {
           assert.ok(n.hz >= 100 && n.hz <= PARTIAL_CEILING_HZ, `${name}: hz ${n.hz}`);
         }
       }
@@ -57,11 +60,11 @@ test('bigger pieces land a little lower', () => {
 });
 
 test('rewards form move phrases; finger-tied sounds are pre-rendered; end moments stand alone', () => {
-  for (const n of ['clear', 'combo', 'star', 'allClear', 'achievement']) assert.equal(soundGroup(n), 'move', n);
-  for (const n of ['gameOver', 'newBest', 'stuck']) assert.equal(soundGroup(n), 'moment', n);
-  for (const n of ['pickup', 'snap', 'place', 'ui', 'deal', 'invalid', 'swap', 'hint']) assert.equal(soundGroup(n), null, n);
+  for (const n of ['clear', 'combo', 'allClear', 'achievement']) assert.equal(soundGroup(n), 'move', n);
+  for (const n of ['gameOver', 'newBest']) assert.equal(soundGroup(n), 'moment', n);
+  for (const n of ['pickup', 'snap', 'place', 'ui', 'deal', 'invalid']) assert.equal(soundGroup(n), null, n);
   for (const n of ['pickup', 'snap', 'place', 'invalid', 'ui']) assert.ok(isFastSound(n), n);
-  for (const n of ['clear', 'deal', 'swap', 'gameOver']) assert.ok(!isFastSound(n), n);
+  for (const n of ['clear', 'deal', 'gameOver']) assert.ok(!isFastSound(n), n);
   for (const n of CONTRACT) assert.ok(soundLevel(n) > 0 && soundLevel(n) <= 2.5, n);
 });
 
@@ -77,7 +80,9 @@ test('every buffer the player can ask for is pre-rendered', () => {
       }
     }
   }
-  for (let combo = 2; combo <= 20; combo++) assert.ok(keys.has(wholeKey('combo', { combo })), `combo ${combo}`);
+  for (const combo of [...Array.from({ length: 19 }, (_, i) => i + 2), 50, 500]) {
+    assert.ok(keys.has(wholeKey('combo', { combo })), `combo ${combo}`);
+  }
   for (const s of bakeSpecs()) {
     assert.ok(s.seconds > 0 && s.seconds <= 0.6, s.key);
     assert.ok(s.build(() => 0.5).length > 0, s.key);
@@ -100,4 +105,36 @@ test('big sounds duck the music; a single-line first clear does not', () => {
   assert.ok(soundDucks('clear', { lines: 2, combo: 1 }));
   assert.ok(!soundDucks('clear', { lines: 1, combo: 1 }));
   assert.ok(!soundDucks('snap'));
+});
+
+test('an uncapped combo (10, 50, 500) keeps pitch, note count, gain and haptic bounded', () => {
+  // The reference is the first combo whose clear has reached its full size: pitch at the cap and
+  // all three twinkles on top.
+  const ref = COMBO_PITCH_CAP + 4;
+  for (const lines of [1, 2, 4]) {
+    const refClear = clearPlan({ lines, combo: ref });
+    const refTop = Math.max(...refClear.notes.map((n) => n.hz));
+    for (const combo of [10, 50, 500]) {
+      const clear = clearPlan({ lines, combo });
+      assert.ok(clear.notes.length <= refClear.notes.length, `lines ${lines} combo ${combo}: ${clear.notes.length} notes`);
+      assert.ok(Math.max(...clear.notes.map((n) => n.hz)) <= refTop, `lines ${lines} combo ${combo}: pitch kept climbing`);
+      assert.ok(Math.max(...clear.notes.map((n) => n.hz)) <= 1760 * 1.01, `lines ${lines} combo ${combo}: above A6`);
+      assert.ok(clear.notes.every((n) => n.g <= 0.25), `lines ${lines} combo ${combo}: a note got louder`);
+      assert.equal(clear.land, refClear.land);
+
+      const flourish = buildNotes('combo', { combo });
+      assert.deepEqual(flourish, buildNotes('combo', { combo: COMBO_PITCH_CAP + 1 }), `combo ${combo} flourish`);
+
+      const plan = planEvents([{ type: 'placed', cells: [[0, 0]] },
+        { type: 'cleared', rows: [0], cols: [], lines, cells: [], points: 10, combo }]);
+      const refPlan = planEvents([{ type: 'placed', cells: [[0, 0]] },
+        { type: 'cleared', rows: [0], cols: [], lines, cells: [], points: 10, combo: 2 }]);
+      assert.equal(plan.sounds.length, refPlan.sounds.length, 'one clear and one flourish per move');
+      assert.equal(plan.gain, refPlan.gain, 'phrase gain does not depend on the combo');
+      assert.equal(plan.haptic, refPlan.haptic, 'haptic does not depend on the combo');
+      assert.equal(patternLength(HAPTICS[hapticFor('clear', { lines, combo })].pattern),
+        patternLength(HAPTICS[hapticFor('clear', { lines, combo: 1 })].pattern));
+      assert.equal(soundDucks('clear', { lines, combo }), soundDucks('clear', { lines, combo: 3 }));
+    }
+  }
 });

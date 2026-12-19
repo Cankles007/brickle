@@ -4,50 +4,43 @@
 // its fields with new values (new Board, new tray array, new stats object) and never mutates the
 // old ones, so anyone holding a previous board/tray/piece still sees it unchanged.
 
-import {
-  BOARD_SIZE, TRAY_SIZE, HUE_COUNT, SWAP_COST, HINT_COST, MAX_STARS, COMBO_WINDOW, ALL_CLEAR_BONUS,
-} from './constants.js';
+import { BOARD_SIZE, TRAY_SIZE, HUE_COUNT, COMBO_WINDOW, ALL_CLEAR_BONUS } from './constants.js';
 import {
   createBoard, canPlace, placePiece, findClears, applyClears, previewPlacement, fitsAnywhere, isEmpty,
 } from './board.js';
 import { placementPoints, clearPoints } from './scoring.js';
 import { createRng, randomSeed } from './rng.js';
-import { dealTray, dealRescue } from './generator.js';
+import { dealTray } from './generator.js';
 
 /** @typedef {import('./board.js').Board} Board */
 /** @typedef {import('./board.js').Preview} Preview */
 /** @typedef {import('./generator.js').Piece} Piece */
 /** @typedef {[number, number]} Cell */
 /** @typedef {{ placed: number, cellsPlaced: number, lines: number, clears: number, bestCombo: number,
- *              maxLines: number, stars: number, swaps: number, hints: number, allClears: number }} Stats */
+ *              maxLines: number, allClears: number }} Stats */
 /** @typedef {{
  *    mode: 'classic'|'daily', seed: number, board: Board, tray: (Piece|null)[],
- *    score: number, combo: number, sinceClear: number, stars: number,
- *    status: 'playing'|'over', stuck: boolean, turn: number, stats: Stats
+ *    score: number, combo: number, sinceClear: number,
+ *    status: 'playing'|'over', turn: number, stats: Stats
  *  }} GameState */
 /**
  * @typedef {(
- *   { type: 'invalid', action: 'place'|'swap'|'hint', reason: string } |
+ *   { type: 'invalid', action: 'place', reason: string } |
  *   { type: 'placed', trayIndex: number, piece: Piece, row: number, col: number, cells: Cell[], points: number } |
  *   { type: 'cleared', rows: number[], cols: number[], lines: number,
- *     cells: { row: number, col: number, hue: number, star: number }[], points: number, combo: number } |
- *   { type: 'stars', collected: number, gained: number, total: number, cells: Cell[] } |
+ *     cells: { row: number, col: number, hue: number }[], points: number, combo: number } |
  *   { type: 'allClear', points: number } |
  *   { type: 'comboLost', previous: number } |
  *   { type: 'score', score: number, delta: number } |
  *   { type: 'trayRefilled', tray: Piece[] } |
- *   { type: 'swap', trayIndex: number, oldPiece: Piece, newPiece: Piece, stars: number } |
- *   { type: 'hint', stars: number } |
- *   { type: 'stuck' } |
  *   { type: 'gameOver', score: number, stats: Stats }
  * )} GameEvent
  */
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const MODES = ['classic', 'daily'];
-const STAT_KEYS = ['placed', 'cellsPlaced', 'lines', 'clears', 'bestCombo', 'maxLines', 'stars', 'swaps',
-  'hints', 'allClears'];
+const STAT_KEYS = ['placed', 'cellsPlaced', 'lines', 'clears', 'bestCombo', 'maxLines', 'allClears'];
 
 // Lets deserialize() build a Game without dealing a fresh tray.
 const RESTORE = Symbol('restore');
@@ -72,7 +65,7 @@ function normaliseSeed(seed) {
 function copyPiece(p) {
   return {
     uid: p.uid, shapeId: p.shapeId, hue: p.hue, cells: p.cells.map((c) => [c[0], c[1]]),
-    rows: p.rows, cols: p.cols, star: p.star,
+    rows: p.rows, cols: p.cols,
   };
 }
 
@@ -111,8 +104,8 @@ export class Game {
     const tray = dealTray(board, this._rng, { turn: 0, score: 0, nextUid: this._nextUid });
     this._nextUid += tray.length;
     this._state = {
-      mode, seed: s, board, tray, score: 0, combo: 0, sinceClear: 0, stars: 0,
-      status: 'playing', stuck: false, turn: 0, stats: emptyStats(),
+      mode, seed: s, board, tray, score: 0, combo: 0, sinceClear: 0,
+      status: 'playing', turn: 0, stats: emptyStats(),
     };
   }
 
@@ -152,7 +145,7 @@ export class Game {
     const pPoints = placementPoints(piece);
     events.push({ type: 'placed', trayIndex, piece, row, col, cells: placedCells, points: pPoints });
 
-    let { combo, sinceClear, stars } = s;
+    let { combo, sinceClear } = s;
     let delta = pPoints;
     const stats = { ...s.stats };
     stats.placed += 1;
@@ -175,13 +168,6 @@ export class Game {
       stats.bestCombo = Math.max(stats.bestCombo, combo);
       stats.maxLines = Math.max(stats.maxLines, lines);
 
-      const starCells = res.cleared.filter((c) => c.star).map((c) => [c.row, c.col]);
-      if (starCells.length > 0) {
-        const gained = Math.min(starCells.length, MAX_STARS - stars);
-        stars += gained;
-        stats.stars += gained;
-        events.push({ type: 'stars', collected: starCells.length, gained, total: stars, cells: starCells });
-      }
       if (isEmpty(board)) {
         delta += ALL_CLEAR_BONUS;
         stats.allClears += 1;
@@ -208,54 +194,13 @@ export class Game {
     }
 
     let status = 'playing';
-    let stuck = false;
     if (!tray.some((p) => p && fitsAnywhere(board, p))) {
-      if (stars >= SWAP_COST) {
-        stuck = true;
-        events.push({ type: 'stuck' });
-      } else {
-        status = 'over';
-        events.push({ type: 'gameOver', score, stats });
-      }
+      status = 'over';
+      events.push({ type: 'gameOver', score, stats });
     }
 
-    Object.assign(s, { board, tray, score, combo, sinceClear, stars, status, stuck, turn, stats });
+    Object.assign(s, { board, tray, score, combo, sinceClear, status, turn, stats });
     return this._emit(events);
-  }
-
-  /** Spend SWAP_COST stars to replace tray piece `trayIndex` with one that fits. @returns {GameEvent[]} */
-  swap(trayIndex) {
-    const s = this._state;
-    if (s.status !== 'playing') return this._invalid('swap', 'over');
-    if (!Number.isInteger(trayIndex) || trayIndex < 0 || trayIndex >= s.tray.length) return this._invalid('swap', 'badIndex');
-    const oldPiece = s.tray[trayIndex];
-    if (!oldPiece) return this._invalid('swap', 'emptySlot');
-    if (s.stars < SWAP_COST) return this._invalid('swap', 'notEnoughStars');
-
-    const newPiece = dealRescue(s.board, this._rng, this._nextUid);
-    this._nextUid += 1;
-    const tray = s.tray.slice();
-    tray[trayIndex] = newPiece;
-    const stars = s.stars - SWAP_COST;
-    const stats = { ...s.stats, swaps: s.stats.swaps + 1 };
-    Object.assign(s, { tray, stars, stuck: false, stats });
-    return this._emit([{ type: 'swap', trayIndex, oldPiece, newPiece, stars }]);
-  }
-
-  /**
-   * Spend HINT_COST stars. Only pays: the caller asks the ai module for the move.
-   * Rejected while stuck (no move exists, so the star would buy nothing).
-   * @returns {GameEvent[]}
-   */
-  hint() {
-    const s = this._state;
-    if (s.status !== 'playing') return this._invalid('hint', 'over');
-    if (s.stuck) return this._invalid('hint', 'noMoves');
-    if (s.stars < HINT_COST) return this._invalid('hint', 'notEnoughStars');
-    const stars = s.stars - HINT_COST;
-    const stats = { ...s.stats, hints: s.stats.hints + 1 };
-    Object.assign(s, { stars, stats });
-    return this._emit([{ type: 'hint', stars }]);
   }
 
   /**
@@ -277,14 +222,12 @@ export class Game {
       seed: s.seed,
       rng: this._rng.getState(),
       nextUid: this._nextUid,
-      board: { size: s.board.size, cells: s.board.cells.slice(), stars: s.board.stars.slice() },
+      board: { size: s.board.size, cells: s.board.cells.slice() },
       tray: s.tray.map((p) => (p ? copyPiece(p) : null)),
       score: s.score,
       combo: s.combo,
       sinceClear: s.sinceClear,
-      stars: s.stars,
       status: s.status,
-      stuck: s.stuck,
       turn: s.turn,
       stats: { ...s.stats },
     };
@@ -292,13 +235,16 @@ export class Game {
 
   /**
    * Rebuild a game from serialize() output (also after a JSON round trip).
+   * Version 1 saves (from before SAVE_VERSION 2) load too. They also carry a star count, a `stuck`
+   * flag, `board.stars`, a `star` on each piece and `stars`/`swaps`/`hints` stats; none of those
+   * is read. A version 1 game that was waiting with no tray piece that fits loads as over.
    * @returns {Game}
    * @throws {Error} on malformed or unsupported data
    */
   static deserialize(data) {
     const fail = (msg) => { throw new Error(`Game.deserialize: ${msg}`); };
     if (!data || typeof data !== 'object' || Array.isArray(data)) fail('not an object');
-    if (data.v !== SAVE_VERSION) fail(`unsupported version ${data.v}`);
+    if (data.v !== SAVE_VERSION && data.v !== 1) fail(`unsupported version ${data.v}`);
     if (!MODES.includes(data.mode)) fail('bad mode');
     const isU32 = (x) => Number.isInteger(x) && x >= 0 && x <= 0xffffffff;
     const isNat = (x) => Number.isSafeInteger(x) && x >= 0;
@@ -314,9 +260,7 @@ export class Game {
     if (uids.some((u) => u >= data.nextUid)) fail('piece uid >= nextUid');
 
     for (const k of ['score', 'combo', 'sinceClear', 'turn']) if (!isNat(data[k])) fail(`bad ${k}`);
-    if (!Number.isInteger(data.stars) || data.stars < 0 || data.stars > MAX_STARS) fail('bad stars');
     if (data.status !== 'playing' && data.status !== 'over') fail('bad status');
-    if (typeof data.stuck !== 'boolean') fail('bad stuck');
     if (!data.stats || typeof data.stats !== 'object') fail('bad stats');
     const stats = {};
     for (const k of STAT_KEYS) {
@@ -327,20 +271,12 @@ export class Game {
     const full = findClears(board);
     if (full.rows.length || full.cols.length) fail('board has a full line');
 
-    let { status, stuck } = data;
-    if (status === 'over') {
-      stuck = false;
-    } else {
-      // Keep the game actionable even if the save disagrees with the rules (e.g. hand-edited).
-      const anyFits = tray.some((p) => p && fitsAnywhere(board, p));
-      if (anyFits) stuck = false;
-      else if (data.stars >= SWAP_COST) stuck = true;
-      else { status = 'over'; stuck = false; }
-    }
+    // The game is over as soon as no tray piece fits, whatever the save says.
+    const status = data.status === 'playing' && tray.some((p) => p && fitsAnywhere(board, p)) ? 'playing' : 'over';
 
     const state = {
       mode: data.mode, seed: data.seed, board, tray, score: data.score, combo: data.combo,
-      sinceClear: data.sinceClear, stars: data.stars, status, stuck, turn: data.turn, stats,
+      sinceClear: data.sinceClear, status, turn: data.turn, stats,
     };
     return new Game({ [RESTORE]: { rng: data.rng, nextUid: data.nextUid, state } });
   }
@@ -375,19 +311,13 @@ function readBoard(b, fail) {
   if (b.size !== BOARD_SIZE) fail('bad board size');
   const n = BOARD_SIZE * BOARD_SIZE;
   if (!Array.isArray(b.cells) || b.cells.length !== n) fail('bad board cells');
-  if (!Array.isArray(b.stars) || b.stars.length !== n) fail('bad board stars');
   const cells = new Array(n);
-  const stars = new Array(n);
   for (let i = 0; i < n; i++) {
     const v = b.cells[i];
     if (!Number.isInteger(v) || v < 0 || v > HUE_COUNT) fail(`bad board cell ${i}`);
-    const st = b.stars[i];
-    if (st !== 0 && st !== 1) fail(`bad board star ${i}`);
-    if (st === 1 && v === 0) fail(`star on empty cell ${i}`);
     cells[i] = v;
-    stars[i] = st;
   }
-  return { size: BOARD_SIZE, cells, stars };
+  return { size: BOARD_SIZE, cells };
 }
 
 function readPiece(p, fail, where) {
@@ -410,6 +340,5 @@ function readPiece(p, fail, where) {
     return [r, k];
   });
   if (minR !== 0 || minC !== 0 || maxR !== p.rows - 1 || maxC !== p.cols - 1) fail(`${where}: cells not normalised`);
-  if (!Number.isInteger(p.star) || p.star < -1 || p.star >= cells.length) fail(`${where}: bad star`);
-  return { uid: p.uid, shapeId: p.shapeId, hue: p.hue, cells, rows: p.rows, cols: p.cols, star: p.star };
+  return { uid: p.uid, shapeId: p.shapeId, hue: p.hue, cells, rows: p.rows, cols: p.cols };
 }

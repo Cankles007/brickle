@@ -4,7 +4,7 @@ import {
 } from '../../js/core/index.js';
 
 /**
- * Board from 8 strings: '.' empty, '1'..'7' hue, '*' hue 1 with a star.
+ * Board from 8 strings: '.' empty, '1'..'7' hue.
  * Missing rows are empty.
  */
 export function boardFrom(lines) {
@@ -14,7 +14,7 @@ export function boardFrom(lines) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const ch = line[c] || '.';
       const i = r * BOARD_SIZE + c;
-      if (ch === '*') { b.cells[i] = 1; b.stars[i] = 1; } else if (ch !== '.') b.cells[i] = Number(ch);
+      if (ch !== '.') b.cells[i] = Number(ch);
     }
   }
   return b;
@@ -22,16 +22,16 @@ export function boardFrom(lines) {
 
 let uidSeq = 1000;
 /** A Piece of catalogue shape `id`. */
-export function piece(id, { hue = 2, star = -1, uid } = {}) {
+export function piece(id, { hue = 2, uid } = {}) {
   const s = SHAPE_BY_ID[id];
   if (!s) throw new Error(`no shape ${id}`);
-  return { uid: uid ?? uidSeq++, shapeId: id, hue, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols, star };
+  return { uid: uid ?? uidSeq++, shapeId: id, hue, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols };
 }
 
 /**
  * A Game in a hand-made position, built through serialize/deserialize.
- * @param {{ board?: string[], tray?: (object|null)[], stars?: number, combo?: number,
- *           sinceClear?: number, score?: number, seed?: number }} o
+ * @param {{ board?: string[], tray?: (object|null)[], combo?: number, sinceClear?: number,
+ *           score?: number, seed?: number }} o
  */
 export function gameWith(o = {}) {
   const g = new Game({ seed: o.seed ?? 1 });
@@ -42,7 +42,7 @@ export function gameWith(o = {}) {
     const max = Math.max(0, ...o.tray.filter(Boolean).map((p) => p.uid));
     d.nextUid = Math.max(d.nextUid, max + 1);
   }
-  for (const k of ['stars', 'combo', 'sinceClear', 'score']) if (o[k] !== undefined) d[k] = o[k];
+  for (const k of ['combo', 'sinceClear', 'score']) if (o[k] !== undefined) d[k] = o[k];
   return Game.deserialize(JSON.parse(JSON.stringify(d)));
 }
 

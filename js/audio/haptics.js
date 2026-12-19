@@ -16,7 +16,6 @@ export const HAPTICS = {
   clear2: { pattern: [24, 40, 30], priority: 3 },
   clear3: { pattern: [26, 40, 30, 40, 36], priority: 4 },
   clear4: { pattern: [28, 36, 30, 36, 34, 36, 48], priority: 5 },
-  stuck: { pattern: [18, 70, 18], priority: 3 },
   achievement: { pattern: [16, 50, 30], priority: 3 },
   newBest: { pattern: [24, 50, 24, 50, 60], priority: 5 },
   allClear: { pattern: [30, 40, 30, 40, 30, 60, 110], priority: 6 },
@@ -31,23 +30,20 @@ export function hapticFor(name, params) {
     case 'ui':
       return 'tick';
     case 'place':
-    case 'swap':
       return 'place';
     case 'invalid':
-    case 'hint':
       return 'soft';
     case 'clear': {
       const lines = Math.max(1, Math.floor(Number(params?.lines) || 1));
       return lines >= 4 ? 'clear4' : `clear${lines}`;
     }
-    case 'stuck':
     case 'achievement':
     case 'newBest':
     case 'allClear':
     case 'gameOver':
       return name;
     default:
-      return null; // combo, star, deal ride on the clear/place haptic of the same batch
+      return null; // combo, deal ride on the clear/place haptic of the same batch
   }
 }
 

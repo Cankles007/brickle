@@ -45,7 +45,7 @@ test('every id the UI looks up exists exactly once', () => {
 
 test('every icon referenced exists, and every icon defined is used', () => {
   const defined = [...html.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);
-  const js = ['ui.js', 'coach.js'].map((f) => readFileSync(join(root, 'js/ui', f), 'utf8')).join('\n');
+  const js = ['ui.js', 'hud.js', 'coach.js'].map((f) => readFileSync(join(root, 'js/ui', f), 'utf8')).join('\n');
   const used = new Set([...(html + js).matchAll(/#([ig]-[\w-]+)/g)].map((m) => m[1]));
   for (const u of used) assert.ok(defined.includes(u), `icon ${u} is used but not defined`);
   for (const d of defined) assert.ok(used.has(d), `icon ${d} is defined but never used`);
@@ -82,4 +82,29 @@ test('theme colour has a static tag per colour scheme, and the iOS status bar st
 
 test('the first paint has a board placeholder for the UI to remove', () => {
   assert.match(html, /<div id="band" class="band"><div id="board-ph" class="board-ph" aria-hidden="true"><\/div><\/div>/);
+});
+
+test('every #id the stylesheets select exists in index.html', () => {
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  for (const f of ['css/app.css', 'css/screens.css']) {
+    const css = readFileSync(join(root, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Each "}"-separated chunk is "selector { [selector {] declarations"; only selectors are checked.
+    for (const chunk of css.split('}')) {
+      const parts = chunk.split('{');
+      for (const sel of parts.slice(0, -1)) {
+        for (const m of sel.matchAll(/#([A-Za-z][\w-]*)/g)) assert.ok(ids.has(m[1]), `${f} styles #${m[1]}, which index.html does not have`);
+      }
+    }
+  }
+});
+
+test('every theme defines the colours the renderer reads', () => {
+  const css = readFileSync(join(root, 'css/tokens.css'), 'utf8');
+  const blocks = [/:root \{([\s\S]*?)\n\}/, /:root\[data-theme="day"\] \{([\s\S]*?)\n\}/, /:root:not\(\[data-theme\]\) \{([\s\S]*?)\n {2}\}/];
+  for (const re of blocks) {
+    const body = css.match(re)[1];
+    for (const name of ['--star', ...Array.from({ length: 7 }, (_, i) => `--tile-${i + 1}`)]) {
+      assert.match(body, new RegExp(`${name}:\\s*#[0-9A-Fa-f]{6};`), `${name} missing from ${re}`);
+    }
+  }
 });

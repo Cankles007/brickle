@@ -1,11 +1,7 @@
-// First-game coach and the one-line tip above the power-up bar.
-//
-// Coach: on the very first game a ghost of one tray piece glides from its slot to a good spot on
-// the board, with "Drag a block onto the board". It hides the moment a piece is lifted, comes back
-// if the piece goes back to the tray, and is gone for good after the first placement.
-// Tips: one line of text above the power-up bar, either sticky (Swap mode) or transient (one-time tips, "why
-// is this button off"). Only text and transform/opacity change; nothing here reads layout except
-// the renderer's own Layout object.
+// First-game coach: on the very first game a ghost of one tray piece glides from its slot to a good
+// spot on the board, with "Drag a block onto the board". It hides the moment a piece is lifted,
+// comes back if the piece goes back to the tray, and is gone for good after the first placement.
+// Only transform/opacity change; nothing here reads layout except the renderer's own Layout object.
 
 import { pieceOriginInSlot } from '../render/layout.js';
 
@@ -35,58 +31,16 @@ export function markSeen(key) {
 }
 
 /**
- * @param {{ layer: HTMLElement, tip: HTMLElement, getLayout?: () => any, getState: () => any,
+ * @param {{ layer: HTMLElement, getLayout?: () => any, getState: () => any,
  *           suggest: () => ({ trayIndex: number, row: number, col: number }|null),
  *           reducedMotion: () => boolean }} deps
  */
-export function createCoach({ layer, tip, getLayout, getState, suggest, reducedMotion }) {
-  let sticky = '';
-  let transient = '';
-  let transientTimer = 0;
-  let shownText = null;
-
+export function createCoach({ layer, getLayout, getState, suggest, reducedMotion }) {
   let coaching = false; // the coach is wanted for this game
   let ghost = null;
   let label = null; // the coach's words sit on the (empty) board, away from where the ghost lands
   let anim = null;
   let timer = 0;
-
-  function render() {
-    const text = sticky || transient;
-    if (text === shownText) return;
-    shownText = text;
-    if (text) tip.textContent = text;
-    tip.classList.toggle('is-on', !!text);
-  }
-
-  function setSticky(text) {
-    sticky = text || '';
-    render();
-  }
-
-  function say(text, ms = 2400) {
-    clearTimeout(transientTimer);
-    transient = text;
-    transientTimer = setTimeout(() => {
-      transient = '';
-      render();
-    }, ms);
-    render();
-  }
-
-  /** Drop the transient tip now (the situation it explained has changed). Sticky text stays. */
-  function unsay() {
-    clearTimeout(transientTimer);
-    transient = '';
-    render();
-  }
-
-  /** A tip that is shown once per device, the first time it is relevant. */
-  function once(key, text, ms = 4200) {
-    if (seen(key)) return;
-    markSeen(key);
-    say(text, ms);
-  }
 
   // ---- coach ---------------------------------------------------------------------------------
 
@@ -115,7 +69,7 @@ export function createCoach({ layer, tip, getLayout, getState, suggest, reducedM
     const b = layout.board;
     if (!label) {
       label = document.createElement('p');
-      label.className = 'tip coach__text';
+      label.className = 'coach__text';
       label.textContent = 'Drag a block onto the board';
       layer.appendChild(label);
     }
@@ -170,11 +124,6 @@ export function createCoach({ layer, tip, getLayout, getState, suggest, reducedM
   }
 
   return {
-    say,
-    unsay,
-    once,
-    setSticky,
-
     /** Start coaching if this is the player's very first game (caller decides "first"). */
     begin() {
       if (seen('coach')) return;

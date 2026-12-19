@@ -4,7 +4,7 @@
 // Starts tools/serve.mjs on the meta port (4315) and stops it at the end.
 import { chromium, webkit, firefox } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,8 @@ const snapshot = (page) => page.evaluate(() => {
 // score-1k/5k unlock retroactively from the recorded best on the next load.
 const EXPECT = { theme: 'night', save: { game: { v: 1, score: 4321, turn: 77 } }, best: 9876,
   unlocked: ['first-clear', 'first-combo', 'hat-trick', 'score-1k', 'score-5k'] };
+// What the live version (stars, Swap, Hint) left on a phone; see fixtures/make-v1-player.mjs.
+const OLD_PHONE = JSON.parse(readFileSync(new URL('./fixtures/v1-player.json', import.meta.url), 'utf8'));
 
 async function step(name, fn) {
   try {
@@ -195,7 +197,7 @@ for (const name of which) {
   await step('saves.save cost per call (one localStorage write + one read-back)', async () => {
     const us = await page.evaluate(() => {
       const m = window.__meta;
-      const game = { v: 1, mode: 'classic', seed: 1, score: 0, turn: 0, board: { size: 8, cells: new Array(64).fill(1), stars: new Array(64).fill(0) },
+      const game = { v: 2, mode: 'classic', seed: 1, score: 0, turn: 0, board: { size: 8, cells: new Array(64).fill(1) },
         tray: [{ uid: 1, shapeId: 'L3', hue: 2, cells: [[0, 0], [1, 0], [1, 1]] }, null, null], stats: { placed: 0 } };
       const N = 2000;
       const t0 = performance.now();
@@ -224,6 +226,53 @@ for (const name of which) {
     assert.deepEqual(await snapshot(p2), EXPECT);
     await ctx2.close();
     rmSync(dir2, { recursive: true, force: true });
+  });
+
+  await step('a phone with data from the live version (stars, Swap, Hint) loads it all, nothing parked', async () => {
+    const dir3 = mkdtempSync(join(tmpdir(), `brickle-meta-${name}-old-`));
+    process.on('exit', () => rmSync(dir3, { recursive: true, force: true }));
+    const ctx3 = await engine.launchPersistentContext(dir3, { headless: true });
+    const p3 = await open(ctx3);
+    await p3.evaluate((old) => new Promise((res, rej) => {
+      const del = indexedDB.deleteDatabase('brickle');
+      del.onerror = del.onblocked = () => rej(new Error('could not reset IndexedDB'));
+      del.onsuccess = () => {
+        localStorage.clear();
+        for (const [k, v] of Object.entries(old.localStorage)) localStorage.setItem(k, v);
+        const r = indexedDB.open('brickle', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onerror = () => rej(r.error);
+        r.onsuccess = () => {
+          const tx = r.result.transaction('kv', 'readwrite');
+          for (const [k, v] of Object.entries(old.indexedDB)) tx.objectStore('kv').put(v, k);
+          tx.oncomplete = () => { r.result.close(); res(); };
+          tx.onerror = () => rej(tx.error);
+        };
+      };
+    }), OLD_PHONE);
+    await p3.reload();
+    await p3.waitForFunction(() => window.__metaReady === true);
+    const got = await p3.evaluate(() => {
+      const m = window.__meta;
+      return {
+        settings: m.settings.get(),
+        records: m.records.get(),
+        save: m.saves.load('classic'),
+        ids: m.achievements.all().map((a) => a.id),
+        unlocked: m.achievements.all().filter((a) => a.unlocked).map((a) => a.id),
+        parked: m.storage.status().parked,
+      };
+    });
+    const removed = OLD_PHONE.expect.unlocked.filter((id) => !got.ids.includes(id));
+    assert.equal(removed.length, 7, `removed trophies not shown: ${removed}`);
+    assert.deepEqual(got.unlocked.sort(), OLD_PHONE.expect.unlocked.filter((id) => !removed.includes(id)).sort());
+    assert.deepEqual(got.settings, OLD_PHONE.expect.settings);
+    assert.deepEqual(got.records.classic, OLD_PHONE.expect.records.classic);
+    assert.deepEqual(got.records.daily, OLD_PHONE.expect.records.daily);
+    assert.deepEqual(got.save, OLD_PHONE.expect.save);
+    assert.deepEqual(got.parked, []);
+    await ctx3.close();
+    rmSync(dir3, { recursive: true, force: true });
   });
 
   await ctx.close();

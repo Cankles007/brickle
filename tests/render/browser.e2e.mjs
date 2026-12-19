@@ -110,13 +110,13 @@ async function waitIdle(page, ms = 5000) {
   await frames(page, 2);
   await page.waitForFunction(() => {
     const d = H.renderer.getDebugInfo();
-    return d.animating === 0 && d.cellFx === 0 && d.slotAnims === 0 && d.particles === 0 && d.texts === 0 && d.flyers === 0;
+    return !d.animating && d.cellFx === 0 && d.slotAnims === 0 && d.particles === 0 && d.texts === 0;
   }, null, { timeout: ms });
 }
 
 // Scenarios in dev/render.html and moments (ms after start) to compare at.
-const SCENARIOS = ['place', 'clear1', 'clear2', 'clear3', 'clear4', 'combo', 'cross', 'allclear', 'deal', 'swap',
-  'stuck', 'gameover', 'dragValid', 'dragInvalid', 'cancel', 'hint', 'swapMode', 'bigTray'];
+const SCENARIOS = ['place', 'clear1', 'clear2', 'clear3', 'clear4', 'combo', 'comboBig', 'cross', 'allclear', 'deal',
+  'gameover', 'dragValid', 'dragInvalid', 'cancel', 'bigTray'];
 const MOMENTS = [0, 17, 45, 90, 160, 260, 420, 700, 1100];
 
 for (const [label, query] of [['default DPR cap', ''], ['DPR 3', 'dpr=3'], ['insets 112/76', 'insets=112,76']]) {
@@ -141,7 +141,7 @@ for (const [label, query] of [['default DPR cap', ''], ['DPR 3', 'dpr=3'], ['ins
           const d = await redrawDiff(h.page);
           assert.equal(d.solid, 0, `${name} @${ms}ms: ${d.solid} px stale/missing, first at ${JSON.stringify(d.solidAt)}`);
         }
-        if (!['hint', 'swapMode', 'stuck', 'dragValid', 'dragInvalid'].includes(name)) {
+        if (!['dragValid', 'dragInvalid'].includes(name)) {
           await waitIdle(h.page);
           await frames(h.page, 1);
           const d = await redrawDiff(h.page);
@@ -200,7 +200,7 @@ describe('celebration banners get out of the way', () => {
   for (const rm of [false, true]) {
     test(`every banner is gone well within a second of the move${rm ? ' (reduced motion)' : ''}`, async () => {
       await h.page.evaluate((v) => { H.settings.reducedMotion = v; }, rm);
-      for (const name of ['clear2', 'clear4', 'combo', 'comboMax', 'allclear', 'allclearCombo']) {
+      for (const name of ['clear2', 'clear4', 'combo', 'comboBig', 'allclear', 'allclearCombo']) {
         const b = await h.page.evaluate((n) => { H.SCEN.fresh(); H.SCEN[n](); return H.renderer.getDebugInfo().banners; }, name);
         assert.ok(b.length > 0, `${name}: has a banner`);
         for (const x of b) assert.ok(x.endsIn <= 900, `${name}: "${x.text}" lasts ${Math.round(x.endsIn)} ms`);
@@ -228,15 +228,31 @@ describe('celebration banners get out of the way', () => {
     await h.page.evaluate(() => H.renderer.cancelDrag());
   });
 
-  test('the combo banner shows the capped multiplier, with a max flourish at the cap', async () => {
+  test('the combo banner shows the real streak, however long', async () => {
     const at = async (name) => (await h.page.evaluate((n) => { H.SCEN.fresh(); H.SCEN[n](); return H.renderer.getDebugInfo().banners; }, name)).map((x) => x.text);
     const combo = await at('combo'); // streak 5 → 6
     assert.ok(combo.includes('Combo ×6'), JSON.stringify(combo));
-    const max = await at('comboMax'); // streak 13 → 14, multiplier capped at 10
-    const line = max.find((t) => /Combo/i.test(t));
-    assert.ok(line && line.includes('×10') && !line.includes('14') && /max/i.test(line), JSON.stringify(max));
+    const big = await at('comboBig'); // streak 136 → 137
+    assert.ok(big.includes('Combo ×137'), JSON.stringify(big));
     const pts = await h.page.evaluate(() => H.game.state.score);
     assert.ok(pts > 0);
+  });
+
+  test('a three-digit combo banner fits inside the board on a 320 px wide screen', async () => {
+    const small = await open('', { width: 320, height: 568 });
+    try {
+      const { banner, board } = await small.page.evaluate(() => {
+        H.SCEN.fresh();
+        H.SCEN.comboBig();
+        return { banner: H.renderer.getDebugInfo().banners.find((x) => x.text === 'Combo ×137'), board: H.renderer.getLayout().board.size };
+      });
+      assert.ok(banner, 'combo banner showing');
+      // Banners overshoot to ~1.18× while popping in.
+      assert.ok(banner.width * 1.18 <= board, `banner ${banner.width.toFixed(1)} px wide (×1.18) vs board ${board} px`);
+      assert.deepEqual(small.errors, []);
+    } finally {
+      await small.ctx.close();
+    }
   });
 });
 
@@ -261,32 +277,30 @@ describe('lifecycle and robustness', () => {
     assert.equal(b.frames, a.frames, 'no frames while idle');
   });
 
-  test('decorations (hint, swap mode) loop at a reduced rate and stop when hidden', async () => {
-    for (const name of ['hint', 'swapMode']) {
-      await h.page.evaluate((n) => H.SCEN[n](), name);
-      await h.page.waitForTimeout(300);
-      const a = await info(h.page);
-      await h.page.waitForTimeout(1000);
-      const b = await info(h.page);
-      const fps = b.frames - a.frames;
-      assert.ok(fps >= 15 && fps <= 45, `${name}: ${fps} frames/s (≈30 expected)`);
-      const hidden = await h.page.evaluate(async () => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-        document.dispatchEvent(new Event('visibilitychange'));
-        const f0 = H.renderer.getDebugInfo().frames;
-        await new Promise((r) => setTimeout(r, 500));
-        const f1 = H.renderer.getDebugInfo().frames;
-        delete document.hidden;
-        delete document.visibilityState;
-        document.dispatchEvent(new Event('visibilitychange'));
-        return f1 - f0;
-      });
-      assert.equal(hidden, 0, `${name}: no frames while hidden`);
-      await frames(h.page, 3);
-      assert.equal((await redrawDiff(h.page)).solid, 0, `${name}: correct after becoming visible`);
-    }
-    await h.page.evaluate(() => H.SCEN.mixed());
+  test('a looping animation stops while the page is hidden and redraws correctly after', async () => {
+    // A held piece that would complete lines pulses every frame for as long as it is held.
+    await h.page.evaluate(() => H.SCEN.dragValid());
+    await h.page.waitForTimeout(300);
+    const a = await info(h.page);
+    await h.page.waitForTimeout(500);
+    const b = await info(h.page);
+    assert.ok(b.frames - a.frames >= 10, `${b.frames - a.frames} frames in 500 ms while visible`);
+    const hidden = await h.page.evaluate(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const f0 = H.renderer.getDebugInfo().frames;
+      await new Promise((r) => setTimeout(r, 500));
+      const f1 = H.renderer.getDebugInfo().frames;
+      delete document.hidden;
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return f1 - f0;
+    });
+    assert.equal(hidden, 0, 'no frames while hidden');
+    await frames(h.page, 3);
+    assert.equal((await redrawDiff(h.page)).solid, 0, 'correct after becoming visible');
+    await h.page.evaluate(() => { H.renderer.setDrag(null); H.SCEN.mixed(); });
   });
 
   test('resize (rotation) mid-drag and mid-clear → clean state', async () => {
@@ -313,13 +327,13 @@ describe('lifecycle and robustness', () => {
   });
 
   test('reset() mid-animation drops everything', async () => {
-    for (const name of ['clear4', 'allclear', 'gameover', 'deal', 'swap']) {
+    for (const name of ['clear4', 'allclear', 'gameover', 'deal']) {
       await h.page.evaluate((n) => H.SCEN[n](), name);
       await h.page.waitForTimeout(90);
       await h.page.evaluate(() => H.SCEN.fresh());
       await frames(h.page, 2);
       const d = await info(h.page);
-      assert.equal(d.cellFx + d.slotAnims + d.particles + d.texts + d.flyers, 0, `${name}: nothing left after reset`);
+      assert.equal(d.cellFx + d.slotAnims + d.particles + d.texts, 0, `${name}: nothing left after reset`);
       assert.equal((await redrawDiff(h.page)).n, 0, `${name}: pixels after reset`);
     }
   });
@@ -405,7 +419,7 @@ describe('lifecycle and robustness', () => {
   });
 });
 
-describe('insets and the star target', () => {
+describe('insets', () => {
   let h;
   before(async () => {
     h = await open('insets=112,76');
@@ -429,27 +443,5 @@ describe('insets and the star target', () => {
     assert.deepEqual(L2.insets, { top: 0, bottom: 0 });
     assert.ok(Math.abs(L2.tray.y + L2.tray.height - L2.height) < 1e-6);
     await h.page.evaluate(() => { H.renderer.setInsets({ top: 112, bottom: 76 }); H.renderer.resize(); });
-  });
-
-  test('stars fly to an in-canvas target, land, and leave nothing behind', async () => {
-    const target = { x: 330, y: 60 }; // inside the canvas, in the HUD band
-    await h.page.evaluate((t) => { H.renderer.setStarTarget(t.x, t.y); H.SCEN.clear3(); }, target);
-    let sawFlyers = false;
-    for (const ms of [100, 250, 450, 650]) {
-      await h.page.waitForTimeout(ms === 100 ? 100 : 180);
-      const d = await info(h.page);
-      if (d.flyers > 0) sawFlyers = true;
-      assert.equal((await redrawDiff(h.page)).solid, 0, `stars @${ms}`);
-    }
-    assert.ok(sawFlyers, 'stars were flying');
-    await waitIdle(h.page);
-    assert.equal((await redrawDiff(h.page)).n, 0, 'settled');
-    // Nothing left drawn at the target once settled: the HUD band there is plain background.
-    const px = await h.page.evaluate((t) => {
-      const c = document.getElementById('stage');
-      const k = c.width / c.getBoundingClientRect().width;
-      return Array.from(c.getContext('2d').getImageData(Math.round(t.x * k), Math.round(t.y * k), 1, 1).data);
-    }, target);
-    assert.equal(px[3], 0, `transparent at the target after landing (${px})`);
   });
 });

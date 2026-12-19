@@ -2,7 +2,7 @@
 
 Brickle is an original block-placement puzzle for phones: drag pieces from a tray of three onto an
 8×8 grid, complete rows and columns to clear them, chain clears for combos. It has its own name,
-art, sound and rules (stars, Swap, Hint, Daily). It is a static web app: plain ES modules, no
+art, sound and rules. It is a static web app: plain ES modules, no
 framework, no bundler, no runtime dependencies, no requests to any other host.
 
 ## Layout
@@ -16,23 +16,21 @@ js/input/                    pointer and keyboard dragging
 js/audio/                    synthesised sound, haptics, generative music
 js/ui/                       HUD, sheets (menu, results, trophies, backup, install), coach, toasts
 js/meta/                     storage, settings, records, trophies, daily seed, backup codes
-js/ai/                       move search used by Hint, the first-game coach and the simulator
 js/pwa/, sw.js, manifest.webmanifest, icons/     install and offline support
-tools/                       dev server, precache build, site assembly, simulator, icon rendering
+tools/                       dev server, precache build, site assembly, simulator (with its move
+                             search in tools/ai/), icon rendering
 tests/                       unit tests (node:test) plus Playwright browser suites
 dev/                         harness pages for individual modules (never published)
 ```
 
 ## Rules in brief
 
-- A placement scores one point per cell. Clearing `n` lines scores `10 × n² × min(combo, 10)`.
-  The combo grows with each clearing placement and ends after three placements without a clear.
-  Emptying the board adds 300.
-- Each dealt piece has a chance of carrying a star. Clearing a starred cell banks it (up to 9).
-  A Hint costs 1 star; a Swap costs 3 and replaces a tray piece with one that fits.
+- A placement scores one point per cell. Clearing `n` lines scores `10 × n² × combo`. The combo
+  grows by one with each clearing placement, has no maximum, and ends after three placements
+  without a clear. Emptying the board adds 300.
 - Every dealt tray can be placed completely in some order. Difficulty follows the number of
   placements, not the score: unchanged for the first 40, then bigger and more awkward shapes over
-  several hundred placements. The game ends when no tray piece fits and a Swap is unaffordable.
+  several hundred placements. The game ends when no tray piece fits.
 - Dealing is deterministic for a seed and a sequence of actions; Daily uses a seed derived from
   the local date. `Game.serialize()` / `Game.deserialize()` round-trip exactly.
 
@@ -61,9 +59,14 @@ A backup code (menu → Back up progress) carries everything to another device.
 
 ## Rendering and input
 
-The canvas covers the whole game column; the HUD and action bar are DOM laid over it, and the
-renderer keeps the board and tray inside the insets the UI reports. Settled tiles and resting tray
-pieces live in cached layers; each frame repaints only the regions that changed, and no frames are
+The canvas covers the whole game column; the HUD is DOM laid over it, and the renderer keeps the
+board and tray inside the insets the UI reports. The best score (left) and the pause/menu button
+(right) sit at the top of the screen; the score is lower, centred above the board.
+
+Tiles fill their whole grid cell. Touching squares never show the board between them: a corner is
+rounded only where both of its sides face empty board, and touching squares of one colour are
+drawn as one slab with a lip along its bottom edge and fine seams inside. Settled tiles and resting
+tray pieces live in cached layers; each frame repaints only the regions that changed, and no frames are
 requested while nothing moves. A drag shows a ghost only once the press is deliberate (moved, or
 held briefly), and a release places the piece exactly where a valid ghost is showing.
 

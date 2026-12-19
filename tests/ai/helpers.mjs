@@ -3,22 +3,21 @@ import {
   SHAPE_BY_ID, createBoard, placePiece, findClears, applyClears, canPlace,
 } from '../../js/core/index.js';
 
-/** '#' = filled, '*' = filled with a star, anything else empty. 8 strings of 8 chars. */
+/** '#' = filled, anything else empty. 8 strings of 8 chars. */
 export function boardFrom(art) {
   if (art.length !== 8 || art.some((row) => row.length !== 8)) throw new Error('boardFrom: need 8×8 art');
   const b = createBoard();
   art.forEach((row, r) => [...row].forEach((ch, c) => {
-    if (ch === '#' || ch === '*') b.cells[r * 8 + c] = 1 + ((r + c) % 7);
-    if (ch === '*') b.stars[r * 8 + c] = 1;
+    if (ch === '#') b.cells[r * 8 + c] = 1 + ((r + c) % 7);
   }));
   return b;
 }
 
 let uid = 100;
-export function piece(shapeId, star = -1) {
+export function piece(shapeId) {
   const s = SHAPE_BY_ID[shapeId];
   if (!s) throw new Error(`no shape ${shapeId}`);
-  return { uid: uid++, shapeId, hue: 3, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols, star };
+  return { uid: uid++, shapeId, hue: 3, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols };
 }
 
 /** A GameState-shaped object. tray: shape ids or null. */
@@ -26,8 +25,7 @@ export function stateOf(art, tray, extra = {}) {
   return {
     mode: 'classic', seed: 1, board: Array.isArray(art) ? boardFrom(art) : art,
     tray: tray.map((t) => (t === null ? null : typeof t === 'string' ? piece(t) : t)),
-    score: 0, combo: 0, sinceClear: 0, stars: 0, status: 'playing', stuck: false, turn: 0,
-    stats: {}, ...extra,
+    score: 0, combo: 0, sinceClear: 0, status: 'playing', turn: 0, stats: {}, ...extra,
   };
 }
 

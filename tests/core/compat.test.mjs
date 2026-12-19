@@ -1,5 +1,5 @@
 // Old-Safari guard: one unparsable module blanks the whole page, so the modules owned by the core,
-// AI, render and input code avoid syntax and built-ins newer than Safari 14 (private class members,
+// render and input code avoid syntax and built-ins newer than Safari 14 (private class members,
 // class static blocks, regex lookbehind, Array.prototype.at, Object.hasOwn, structuredClone, ...).
 // A text scan with comments and string/template contents removed (regex literals are kept, so a
 // lookbehind is still seen). Not a parser; it guards against the constructs listed below.
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const DIRS = ['js/core', 'js/ai', 'js/render', 'js/input'];
+const DIRS = ['js/core', 'js/render', 'js/input'];
 
 /** Remove comments and the contents of string and template literals (keeps the quotes). */
 function strip(src) {

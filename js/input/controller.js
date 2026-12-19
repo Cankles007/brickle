@@ -1,4 +1,4 @@
-// Input controller: pointer + keyboard → Drag for the renderer, place/swap actions for the game.
+// Input controller: pointer + keyboard → Drag for the renderer, place actions for the game.
 // Dependencies (layout helpers, board rules) are injected so tests can drive it with fakes;
 // js/input/input.js binds the real ones.
 //
@@ -16,7 +16,7 @@
 // other release puts the piece back. So a quick tap never places, and a visibly valid drop never fails.
 
 import {
-  PICKUP_EASE_MS, ARM_HOLD_MS, SWAP_TAP_SLOP_PX, NO_SNAP,
+  PICKUP_EASE_MS, ARM_HOLD_MS, NO_SNAP,
   grabPoint, initialOffset, targetOffset, easedOffset, snapPlacement, sameSnap,
   keyboardStart, stepCursor, jumpToValid, arrowDelta, slotForKey, isTap, clientToCanvas, minorRelayout,
 } from './math.js';
@@ -78,10 +78,10 @@ function report(err) {
  * @param {InputDeps} deps
  * @param {{
  *   canvas: HTMLCanvasElement, getState: () => any, getLayout: () => any, renderer: any,
- *   actions: { place(trayIndex: number, row: number, col: number): any, swap(trayIndex: number): any },
+ *   actions: { place(trayIndex: number, row: number, col: number): any },
  *   isLocked?: () => boolean, hooks?: InputHooks,
  * }} opts
- * @returns {{ setSwapMode(on: boolean): void, cancel(): void, destroy(): void }}
+ * @returns {{ cancel(): void, destroy(): void }}
  */
 export function createInputWith(deps, opts) {
   const { canvas, getState, getLayout, renderer, actions } = opts;
@@ -103,9 +103,6 @@ export function createInputWith(deps, opts) {
 
   /** The one held piece, or null. */
   let drag = null;
-  /** Pending swap-mode tap: { pointerId, slot, uid, x, y } */
-  let swapTap = null;
-  let swapMode = false;
   let destroyed = false;
   let rafId = 0;
   /** Last keyboard cursor (piece origin), remembered across pickups. */
@@ -346,11 +343,6 @@ export function createInputWith(deps, opts) {
     else if (hook === 'cancel') hook0('onCancel');
   }
 
-  function cancelAll(hook) {
-    if (drag) endDrag(hook);
-    swapTap = null;
-  }
-
   /** Release on (row, col): the move is sent to the game right now, in this task. */
   function commitPlace(d, row, col) {
     releaseCapture(d);
@@ -376,16 +368,6 @@ export function createInputWith(deps, opts) {
     } else {
       rCancelDrag();
       hook1('onDrop', false);
-    }
-  }
-
-  function commitSwap(slot, uid) {
-    const s = playable();
-    if (!swapMode || !s || !s.tray[slot] || s.tray[slot].uid !== uid) return;
-    try {
-      actions.swap(slot);
-    } catch (err) {
-      report(err);
     }
   }
 
@@ -500,10 +482,6 @@ export function createInputWith(deps, opts) {
       if (e.pointerId !== drag.pointerId) endDrag('cancel');
       return;
     }
-    if (swapTap) {
-      if (e.pointerId !== swapTap.pointerId) swapTap = null;
-      return;
-    }
     if (!e.isPrimary && e.isPrimary !== undefined) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -519,12 +497,6 @@ export function createInputWith(deps, opts) {
     if (slot < 0) return;
     const piece = s.tray[slot];
     if (!piece) return;
-
-    if (swapMode) {
-      swapTap = { pointerId: e.pointerId, slot, uid: piece.uid, x: p.x, y: p.y };
-      capture(e.pointerId);
-      return;
-    }
 
     // Keyboard drag in progress: the same piece is handed over, another one goes back first.
     if (drag) endDrag(null, drag.trayIndex !== slot);
@@ -599,17 +571,6 @@ export function createInputWith(deps, opts) {
   }
 
   function onPointerUp(e) {
-    if (swapTap && e.pointerId === swapTap.pointerId) {
-      const tap = swapTap;
-      swapTap = null;
-      const l = layout();
-      if (!l) return;
-      const p = toCanvas(e, l);
-      if (deps.slotAtPoint(l, p.x, p.y) === tap.slot || isTap(p.x - tap.x, p.y - tap.y, SWAP_TAP_SLOP_PX)) {
-        if (playable()) commitSwap(tap.slot, tap.uid);
-      }
-      return;
-    }
     const d = drag;
     if (!d || d.source !== 'pointer' || e.pointerId !== d.pointerId) return;
     if (isLocked()) {
@@ -650,7 +611,6 @@ export function createInputWith(deps, opts) {
   }
 
   function onPointerCancel(e) {
-    if (swapTap && e.pointerId === swapTap.pointerId) swapTap = null;
     if (drag && drag.source === 'pointer' && e.pointerId === drag.pointerId) endDrag('cancel');
   }
 
@@ -683,10 +643,6 @@ export function createInputWith(deps, opts) {
       const s = playable();
       if (!s) return;
       const piece = s.tray[slot];
-      if (swapMode) {
-        if (piece) commitSwap(slot, piece.uid);
-        return;
-      }
       if (drag && drag.trayIndex === slot) {
         endDrag('cancel'); // same key again: put it back
         return;
@@ -750,13 +706,9 @@ export function createInputWith(deps, opts) {
   // get stuck that way and survives alt-tab; hiding the page drops either.
   const onBlur = () => {
     if (drag && drag.source === 'pointer') endDrag('cancel');
-    swapTap = null;
   };
   const onVisibility = () => {
-    if (doc && doc.visibilityState === 'hidden') {
-      if (drag) endDrag('cancel');
-      swapTap = null;
-    }
+    if (doc && doc.visibilityState === 'hidden' && drag) endDrag('cancel');
   };
 
   // pointerrawupdate (Chromium, secure contexts) delivers positions as soon as they arrive instead
@@ -793,19 +745,13 @@ export function createInputWith(deps, opts) {
   for (const [target, type, fn, o] of listeners) if (target) target.addEventListener(type, fn, o);
 
   return {
-    /** Swap mode: taps on tray pieces swap them, drags are disabled. Cancels a held piece. */
-    setSwapMode(on) {
-      swapMode = !!on;
-      if (drag) endDrag(null);
-      swapTap = null;
-    },
-    /** Put any held piece back (animated) and forget pending work. No hooks fire. */
+    /** Put any held piece back (animated). No hooks fire. */
     cancel() {
-      cancelAll(null);
+      if (drag) endDrag(null);
     },
     destroy() {
       if (destroyed) return;
-      cancelAll(null);
+      if (drag) endDrag(null);
       destroyed = true;
       if (rafId) {
         if (win.cancelAnimationFrame) win.cancelAnimationFrame(rafId);

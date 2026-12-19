@@ -3,21 +3,20 @@
 import { BOARD_SIZE } from './constants.js';
 
 /** @typedef {[number, number]} Cell */
-/** @typedef {{ size: number, cells: number[], stars: number[] }} Board
- *  row-major arrays of length size*size. cells[i] = 0 or hue 1..7. stars[i] = 0|1. */
+/** @typedef {{ size: number, cells: number[] }} Board
+ *  row-major array of length size*size. cells[i] = 0 or hue 1..7. */
 /** @typedef {{ rows: number[], cols: number[] }} Clears */
 /** @typedef {{ valid: boolean, cells: Cell[], clears: Clears }} Preview */
-/** @typedef {{ row: number, col: number, hue: number, star: number }} ClearedCell  star = 0|1 */
+/** @typedef {{ row: number, col: number, hue: number }} ClearedCell */
 
 /** @returns {Board} an empty BOARD_SIZE × BOARD_SIZE board */
 export function createBoard() {
-  const n = BOARD_SIZE * BOARD_SIZE;
-  return { size: BOARD_SIZE, cells: new Array(n).fill(0), stars: new Array(n).fill(0) };
+  return { size: BOARD_SIZE, cells: new Array(BOARD_SIZE * BOARD_SIZE).fill(0) };
 }
 
 /** @returns {Board} */
 export function cloneBoard(board) {
-  return { size: board.size, cells: board.cells.slice(), stars: board.stars.slice() };
+  return { size: board.size, cells: board.cells.slice() };
 }
 
 /**
@@ -38,7 +37,7 @@ export function canPlace(board, piece, row, col) {
 }
 
 /**
- * Put the piece on a copy of the board. The piece's star (if any) is copied onto its cell.
+ * Put the piece on a copy of the board.
  * @returns {Board}
  * @throws {Error} when the piece cannot be placed there
  */
@@ -48,11 +47,7 @@ export function placePiece(board, piece, row, col) {
   }
   const next = cloneBoard(board);
   const size = board.size;
-  for (let i = 0; i < piece.cells.length; i++) {
-    const idx = (row + piece.cells[i][0]) * size + (col + piece.cells[i][1]);
-    next.cells[idx] = piece.hue;
-    next.stars[idx] = i === piece.star ? 1 : 0;
-  }
+  for (const [r, c] of piece.cells) next.cells[(row + r) * size + (col + c)] = piece.hue;
   return next;
 }
 
@@ -97,9 +92,8 @@ export function applyClears(board, clears) {
   const take = (r, c) => {
     const idx = r * size + c;
     if (next.cells[idx] === 0) return; // already taken (shared cell) or empty
-    cleared.push({ row: r, col: c, hue: next.cells[idx], star: next.stars[idx] ? 1 : 0 });
+    cleared.push({ row: r, col: c, hue: next.cells[idx] });
     next.cells[idx] = 0;
-    next.stars[idx] = 0;
   };
   for (const r of clears.rows) for (let c = 0; c < size; c++) take(r, c);
   for (const c of clears.cols) for (let r = 0; r < size; r++) take(r, c);

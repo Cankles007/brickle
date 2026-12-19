@@ -239,35 +239,6 @@ for (const kind of KINDS) {
       assert.equal(st.log.filter((x) => x[0] === 'place').length, 0);
     });
 
-    test('swap mode: tap swaps, drags are disabled', async () => {
-      await scenario(h.page, { tray: ['o2', 'dot', 'i3h'] });
-      await h.page.evaluate(() => __h.setSwapMode(true));
-      const before = await state(h.page);
-      // Drag attempt does nothing.
-      await drag(0, 3, 3);
-      await settle(h.page);
-      let st = await state(h.page);
-      assert.equal(st.log.length, 0);
-      assert.equal(st.hooks.length, 0);
-      // Tap on slot 2 swaps it.
-      const g = await slotGrab(h.page, 2);
-      if (kind === 'mouse') await h.page.mouse.click(g.x, g.y);
-      else {
-        await touchEv(h.cdp, 'touchStart', [g]);
-        await touchEv(h.cdp, 'touchEnd', []);
-      }
-      await settle(h.page);
-      st = await state(h.page);
-      assert.deepEqual(st.log.map((x) => x.slice(0, 2)), [['swap', 2]]);
-      assert.notEqual(st.tray[2].uid, before.tray[2].uid);
-      assert.equal(st.tray[0].uid, before.tray[0].uid);
-      // The harness's swap action leaves swap mode; drags work again.
-      await drag(0, 3, 3);
-      await settle(h.page);
-      st = await state(h.page);
-      assert.ok(st.log.some((x) => x[0] === 'place'));
-    });
-
     test('nothing waits for the renderer: the place commits in the pointerup task', async () => {
       await scenario(h.page, { tray: ['dot', 'dot', 'dot'] });
       await h.page.evaluate(() => {
@@ -340,7 +311,7 @@ async function waitIdle(page, ms = 4000) {
     const r = __h.renderer;
     if (!r.getDebugInfo) return true;
     const d = r.getDebugInfo();
-    return d.animating === 0 && d.cellFx === 0 && d.slotAnims === 0 && d.particles === 0 && !d.dragOn;
+    return !d.animating && d.cellFx === 0 && d.slotAnims === 0 && d.particles === 0 && !d.dragOn;
   }, null, { timeout: ms });
 }
 
@@ -374,11 +345,11 @@ describe('fast player, full motion (nothing ever waits)', () => {
   });
 
   test('back-to-back real-pointer placements with zero delay all commit at once and leave nothing behind', async () => {
-    // Rows 5, 6, 7 are full except column 0: each dot clears a line (clear + stars + deal-in
-    // animations running) and the third empties the tray → a fresh deal is mid-animation when the
+    // Rows 5, 6, 7 are full except column 0: each dot clears a line (clear + deal-in animations
+    // running) and the third empties the tray → a fresh deal is mid-animation when the
     // fourth piece is grabbed.
     const cells = [];
-    for (const r of [5, 6, 7]) for (let c = 1; c < 8; c++) cells.push([r, c, 1 + ((r + c) % 7), c === 3 ? 1 : 0]);
+    for (const r of [5, 6, 7]) for (let c = 1; c < 8; c++) cells.push([r, c, 1 + ((r + c) % 7)]);
     await scenario(h.page, { cells, tray: ['dot', 'dot', 'dot'] });
     await h.page.evaluate(() => {
       __h.upPlaced = [];
@@ -423,7 +394,6 @@ describe('fast player, full motion (nothing ever waits)', () => {
     if (info) {
       assert.equal(info.dragOn, false);
       assert.equal(info.texts, 0);
-      assert.equal(info.flyers, 0);
       assert.equal(info.scheduled, false, 'no frames scheduled when idle');
     }
     assert.equal(await redrawDiff(h.page), 0, 'incremental pixels equal a full repaint');

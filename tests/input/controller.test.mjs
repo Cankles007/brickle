@@ -86,14 +86,14 @@ function key(k, props = {}) {
   return e;
 }
 
-const piece = (shapeId, uid, star = -1) => {
+const piece = (shapeId, uid) => {
   const s = SHAPE_BY_ID[shapeId];
-  return { uid, shapeId, hue: 3, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols, star };
+  return { uid, shapeId, hue: 3, cells: s.cells.map((c) => [c[0], c[1]]), rows: s.rows, cols: s.cols };
 };
 
 /** A tiny game: real board rules, tray of three, place() empties the slot. */
 function makeGame(tray = [piece('dot', 1), piece('o2', 2), piece('i3h', 3)]) {
-  const state = { status: 'playing', board: createBoard(), tray: tray.slice(), stars: 5 };
+  const state = { status: 'playing', board: createBoard(), tray: tray.slice() };
   const log = [];
   return {
     state,
@@ -106,12 +106,6 @@ function makeGame(tray = [piece('dot', 1), piece('o2', 2), piece('i3h', 3)]) {
         tr[i] = null;
         state.tray = tr;
         return [{ type: 'placed' }];
-      },
-      swap(i) {
-        log.push(['swap', i]);
-        const tr = state.tray.slice();
-        tr[i] = piece('dot', 100 + log.length);
-        state.tray = tr;
       },
     },
   };
@@ -622,45 +616,6 @@ describe('api', () => {
   });
 });
 
-describe('swap mode', () => {
-  test('tap on a piece swaps it; drags are disabled', () => {
-    h = setup();
-    h.input.setSwapMode(true);
-    const g = h.slotGrab(1);
-    h.down(g.x, g.y);
-    h.up(g.x + 4, g.y + 4);
-    assert.deepEqual(h.game.log, [['swap', 1]]);
-    assert.equal(h.hooks.length, 0, 'no pickup in swap mode');
-    assert.equal(h.renderer.calls.length, 0, 'no drag shown');
-    // A drag in swap mode does nothing.
-    h.mouseDrag(0, 3, 3);
-    assert.deepEqual(h.game.log, [['swap', 1]]);
-    // Empty slot does nothing.
-    h.game.state.tray = [null, h.game.state.tray[1], h.game.state.tray[2]];
-    const s = h.L.tray.slots[0];
-    h.down(s.x + 10, s.y + 10);
-    h.up(s.x + 10, s.y + 10);
-    assert.deepEqual(h.game.log, [['swap', 1]]);
-  });
-  test('entering swap mode cancels a held piece; leaving re-enables drags', () => {
-    h = setup();
-    h.touchDrag(0, 3, 3, { release: false });
-    h.input.setSwapMode(true);
-    assert.equal(h.renderer.count('cancelDrag'), 1);
-    h.up(1, 1, { pointerType: 'touch', pointerId: 7 });
-    assert.equal(h.game.log.length, 0);
-    h.input.setSwapMode(false);
-    h.mouseDrag(0, 3, 3);
-    assert.deepEqual(h.game.log.at(-1), ['place', 0, 3, 3]);
-  });
-  test('keys 1-3 swap in swap mode', () => {
-    h = setup();
-    h.input.setSwapMode(true);
-    h.key('3');
-    assert.deepEqual(h.game.log, [['swap', 2]]);
-  });
-});
-
 describe('nothing ever waits', () => {
   test('a busy renderer is never consulted: the release places in the same task', () => {
     h = setup();
@@ -689,15 +644,6 @@ describe('nothing ever waits', () => {
     assert.equal(h.game.log.length, 3);
     assert.equal(h.renderer.count('cancelDrag'), 0);
     assert.equal(h.env.pendingFrames() <= 1, true);
-  });
-  test('swap tap applies immediately even while the renderer is busy', () => {
-    h = setup();
-    h.input.setSwapMode(true);
-    h.renderer.setBusy(true);
-    const g = h.slotGrab(2);
-    h.down(g.x, g.y);
-    h.up(g.x, g.y);
-    assert.deepEqual(h.game.log, [['swap', 2]]);
   });
 });
 

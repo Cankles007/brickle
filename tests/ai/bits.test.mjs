@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRng, createBoard, findClears, applyClears, validPlacements, SHAPES } from '../../js/core/index.js';
-import { arrayToBits, popcount, piecePlacements, fullRowMask, fullColByte, bitAt } from '../../js/ai/bits.js';
-import { evaluateBits, evaluateBoard, DEFAULT_WEIGHTS } from '../../js/ai/evaluate.js';
-import { traySolvable } from '../../js/ai/index.js';
+import { arrayToBits, popcount, piecePlacements, fullRowMask, fullColByte, bitAt } from '../../tools/ai/bits.js';
+import { evaluateBits, evaluateBoard, DEFAULT_WEIGHTS } from '../../tools/ai/evaluate.js';
+import { traySolvable } from '../../tools/ai/index.js';
 import { boardFrom, piece, bruteSolvable } from './helpers.mjs';
 
 function randomBoard(rng, fill) {

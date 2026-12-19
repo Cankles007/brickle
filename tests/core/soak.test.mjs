@@ -2,12 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Game, findClears, fitsAnywhere, previewPlacement, SHAPE_BY_ID, HUE_COUNT, MAX_STARS, TRAY_SIZE, SWAP_COST,
-  HINT_COST, BOARD_SIZE,
+  Game, findClears, fitsAnywhere, previewPlacement, SHAPE_BY_ID, HUE_COUNT, TRAY_SIZE, BOARD_SIZE,
 } from '../../js/core/index.js';
 import { allMoves, createRng } from './helpers.mjs';
 
-const PLACE_ORDER = /^placed( cleared( stars)?( allClear)?| comboLost)? score( trayRefilled)?( stuck| gameOver)?$/;
+const PLACE_ORDER = /^placed( cleared( allClear)?| comboLost)? score( trayRefilled)?( gameOver)?$/;
 
 function checkPiece(p) {
   const s = SHAPE_BY_ID[p.shapeId];
@@ -16,7 +15,7 @@ function checkPiece(p) {
   assert.equal(p.rows, s.rows);
   assert.equal(p.cols, s.cols);
   assert.ok(p.hue >= 1 && p.hue <= HUE_COUNT);
-  assert.ok(p.star >= -1 && p.star < p.cells.length);
+  assert.deepEqual(Object.keys(p), ['uid', 'shapeId', 'hue', 'cells', 'rows', 'cols']);
 }
 
 function checkState(g, state) {
@@ -25,23 +24,12 @@ function checkState(g, state) {
   const cl = findClears(s.board);
   assert.equal(cl.rows.length + cl.cols.length, 0, 'no full line remains');
   assert.equal(s.board.cells.length, BOARD_SIZE * BOARD_SIZE);
-  for (let i = 0; i < s.board.cells.length; i++) {
-    if (s.board.stars[i]) assert.ok(s.board.cells[i] > 0, 'stars only on filled cells');
-  }
   assert.equal(s.tray.length, TRAY_SIZE);
   for (const p of s.tray) if (p) checkPiece(p);
-  assert.ok(s.stars >= 0 && s.stars <= MAX_STARS);
   assert.ok(s.combo >= 0 && s.sinceClear >= 0);
   assert.equal(s.stats.placed, s.turn);
-  if (s.status === 'playing') {
-    assert.ok(s.tray.some(Boolean), 'tray never empty while playing');
-    const anyFits = s.tray.some((p) => p && fitsAnywhere(s.board, p));
-    assert.equal(s.stuck, !anyFits, 'stuck exactly when nothing fits');
-    if (s.stuck) assert.ok(s.stars >= SWAP_COST, 'stuck only when a Swap is affordable');
-  } else {
-    assert.equal(s.stuck, false);
-    assert.ok(!s.tray.some((p) => p && fitsAnywhere(s.board, p)), 'over only when nothing fits');
-  }
+  const anyFits = s.tray.some((p) => p && fitsAnywhere(s.board, p));
+  assert.equal(s.status, anyFits ? 'playing' : 'over', 'over exactly when no tray piece fits');
 }
 
 function play(policy, games, seed) {
@@ -71,7 +59,7 @@ function play(policy, games, seed) {
       // Sprinkle in illegal actions: they must change nothing.
       if (rng.next() < 0.1) {
         const before = JSON.stringify(g.serialize());
-        const ev = rng.next() < 0.5 ? g.place(rng.int(5) - 1, rng.int(10) - 1, rng.int(10) - 1) : g.swap(rng.int(5) - 1);
+        const ev = g.place(rng.int(5) - 1, rng.int(10) - 1, rng.int(10) - 1);
         if (ev[0].type === 'invalid') {
           assert.equal(ev.length, 1);
           assert.equal(JSON.stringify(g.serialize()), before);
@@ -80,15 +68,6 @@ function play(policy, games, seed) {
           continue;
         }
         // a random action happened to be legal; fall through to the checks below
-      } else if (state.stuck) {
-        const idx = rng.pick([0, 1, 2].filter((i) => state.tray[i]));
-        const ev = g.swap(idx);
-        assert.deepEqual(ev.map((e) => e.type), ['swap']);
-        assert.equal(ev[0].oldPiece, prevTray[idx]);
-        assert.ok(fitsAnywhere(state.board, ev[0].newPiece));
-      } else if (state.stars >= HINT_COST && rng.next() < 0.03) {
-        const ev = g.hint();
-        assert.deepEqual(ev, [{ type: 'hint', stars: state.stars }]);
       } else {
         const options = allMoves(state);
         assert.ok(options.length > 0);
@@ -116,6 +95,7 @@ function play(policy, games, seed) {
           assert.equal(new Set(cleared.cells.map((c) => c.row * 8 + c.col)).size, cleared.cells.length);
           assert.equal(cleared.cells.length, 8 * cleared.lines - cleared.rows.length * cleared.cols.length);
           assert.equal(cleared.combo, state.combo);
+          assert.equal(cleared.points, 10 * cleared.lines * cleared.lines * cleared.combo);
         }
         const sc = ev.find((e) => e.type === 'score');
         assert.equal(sc.score, state.score);
@@ -165,7 +145,7 @@ test('soak: random policy, thousands of moves', () => {
 });
 
 test('soak: line-hungry policy reaches long games and high difficulty', () => {
-  const { moves, longest } = play('clearer', 40, 23);
+  const { moves, longest } = play('clearer', 90, 23);
   if (process.env.CORE_DEBUG) console.log({ moves, longest });
   assert.ok(moves > 3000, `moves ${moves}`);
   assert.ok(longest > 100, `longest ${longest}`);

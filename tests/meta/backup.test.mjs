@@ -6,7 +6,7 @@ import {
 import { createRng } from './rng.mjs';
 import { device, boot, fakeGame } from './fakes.mjs';
 
-const stats = { placed: 50, cellsPlaced: 150, lines: 30, clears: 20, bestCombo: 6, maxLines: 3, stars: 4, swaps: 1, hints: 2, allClears: 1 };
+const stats = { placed: 50, cellsPlaced: 150, lines: 30, clears: 20, bestCombo: 6, maxLines: 3, allClears: 1 };
 
 test('LZW round-trips random, repetitive, tiny and large inputs (incl. dictionary overflow)', () => {
   const rng = createRng(7);

@@ -1,12 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dealTray, dealRescue, isTraySolvable, difficultyFor, createRng, createBoard, fitsAnywhere, filledCount,
-  SHAPE_BY_ID, TRAY_SIZE, HUE_COUNT, STAR_CHANCE, Game,
+  dealTray, isTraySolvable, difficultyFor, createRng, createBoard, fitsAnywhere, filledCount,
+  SHAPE_BY_ID, TRAY_SIZE, HUE_COUNT, Game,
 } from '../../js/core/index.js';
-import {
-  GRACE_TURNS, RAMP_TURNS, STRICT_TURNS, relaxChance, starChanceFor,
-} from '../../js/core/generator.js';
+import { GRACE_TURNS, RAMP_TURNS, STRICT_TURNS, relaxChance } from '../../js/core/generator.js';
 import { randomBoard, boardFrom, allMoves } from './helpers.mjs';
 
 /** Can piece `i` of `tray` be placed in at least one order (alone first, or after others)? */
@@ -18,7 +16,7 @@ function reachable(board, tray, i) {
 }
 
 function assertValidPiece(p, uid) {
-  assert.deepEqual(Object.keys(p), ['uid', 'shapeId', 'hue', 'cells', 'rows', 'cols', 'star']);
+  assert.deepEqual(Object.keys(p), ['uid', 'shapeId', 'hue', 'cells', 'rows', 'cols']);
   if (uid !== undefined) assert.equal(p.uid, uid);
   const s = SHAPE_BY_ID[p.shapeId];
   assert.ok(s, p.shapeId);
@@ -27,7 +25,6 @@ function assertValidPiece(p, uid) {
   assert.equal(p.rows, s.rows);
   assert.equal(p.cols, s.cols);
   assert.ok(Number.isInteger(p.hue) && p.hue >= 1 && p.hue <= HUE_COUNT);
-  assert.ok(Number.isInteger(p.star) && p.star >= -1 && p.star < p.cells.length);
 }
 
 /** Boards from real play plus random fills of every density. */
@@ -40,7 +37,6 @@ function sampleBoards(count, seed) {
     while (g.state.status === 'playing' && boards.length < count * 2) {
       const s = g.state;
       boards.push(s.board);
-      if (s.stuck) { g.swap(s.tray.findIndex(Boolean)); continue; }
       g.place(...rng.pick(allMoves(s)));
     }
   }
@@ -57,14 +53,13 @@ test('dealTray: shape of the result, uids, valid pieces', () => {
   assert.equal(dealTray(createBoard(), createRng(2)).length, TRAY_SIZE);
 });
 
-test('dealTray / dealRescue are deterministic and leave the board untouched', () => {
+test('dealTray is deterministic and leaves the board untouched', () => {
   const board = randomBoard(createRng(3), 0.5);
   const frozen = JSON.stringify(board);
   const a = createRng(77);
   const b = createRng(77);
   for (let i = 0; i < 20; i++) {
     assert.deepEqual(dealTray(board, a, { score: i * 500, turn: i, nextUid: 1 }), dealTray(board, b, { score: i * 500, turn: i, nextUid: 1 }));
-    assert.deepEqual(dealRescue(board, a, 9), dealRescue(board, b, 9));
   }
   assert.equal(a.getState(), b.getState());
   assert.equal(JSON.stringify(board), frozen);
@@ -111,21 +106,6 @@ test('fairness, any time: at least one piece fits, and every piece is placeable 
   assert.ok(relaxed > 0, 'some late trays are not fully placeable');
 });
 
-test('dealRescue always fits (many seeded boards)', () => {
-  const boards = sampleBoards(400, 2000);
-  const rng = createRng(9);
-  for (const board of boards) {
-    const p = dealRescue(board, rng, 12);
-    assertValidPiece(p, 12);
-    assert.ok(fitsAnywhere(board, p), `${p.shapeId} must fit`);
-  }
-  // nearly full board with only one empty cell in each of a few rows
-  const tight = boardFrom(['1111111.', '11111111'.slice(0, 7) + '.', '.1111111', '1111.111', '11111111'.replace(/1$/, '.'),
-    '1.111111', '111.1111', '11.11111']);
-  const p = dealRescue(tight, createRng(1), 1);
-  assert.ok(fitsAnywhere(tight, p));
-});
-
 test('isTraySolvable takes clears between placements into account', () => {
   // Every row and column has a hole; the only 2x2 space appears once rows 0 and 1 are cleared.
   const b = boardFrom([
@@ -139,7 +119,7 @@ test('isTraySolvable takes clears between placements into account', () => {
     '1111.111',
   ]);
   const mk = (id, uid) => ({ uid, shapeId: id, hue: 1, cells: SHAPE_BY_ID[id].cells.map((c) => [...c]),
-    rows: SHAPE_BY_ID[id].rows, cols: SHAPE_BY_ID[id].cols, star: -1 });
+    rows: SHAPE_BY_ID[id].rows, cols: SHAPE_BY_ID[id].cols });
   const o2 = mk('o2', 1);
   assert.equal(fitsAnywhere(b, o2), false);
   assert.equal(isTraySolvable(b, [o2, mk('i2v', 2), null]), true, 'i2v clears rows 0+1 at once');
@@ -166,12 +146,6 @@ test('difficulty is driven by placements: grace period, slow linear ramp, keeps 
   assert.ok(relaxChance(300) > relaxChance(200) && relaxChance(300) < 0.3);
   assert.equal(relaxChance(GRACE_TURNS + RAMP_TURNS), 1);
   assert.equal(relaxChance(9000), 1);
-
-  // Stars (Swaps) only get scarcer in overdrive, and never vanish.
-  for (const t of [0, 100, 300, GRACE_TURNS + RAMP_TURNS]) assert.equal(starChanceFor(t), STAR_CHANCE);
-  assert.ok(starChanceFor(GRACE_TURNS + 1.5 * RAMP_TURNS) < STAR_CHANCE);
-  assert.ok(Math.abs(starChanceFor(GRACE_TURNS + 2 * RAMP_TURNS) - 0.4 * STAR_CHANCE) < 1e-12);
-  assert.equal(starChanceFor(20000), starChanceFor(GRACE_TURNS + 2 * RAMP_TURNS));
 });
 
 test('the deal ignores score and depends on turn', () => {
@@ -205,28 +179,15 @@ test('the deal reacts to board fill early, and pieces get bigger as the game goe
   assert.ok(avgCells(crowded, 1200) > eCrowded + 1, 'late deals ignore the crowding');
 });
 
-test('star rate: STAR_CHANCE for most of a game, 40% of it deep into overdrive', () => {
-  const rate = (turn, n = 4000) => {
-    const rng = createRng(77);
-    let stars = 0;
-    for (let i = 0; i < n; i++) for (const p of dealTray(createBoard(), rng, { turn, nextUid: 1 })) if (p.star >= 0) stars++;
-    return stars / (n * TRAY_SIZE);
-  };
-  assert.ok(Math.abs(rate(200) - STAR_CHANCE) < 0.02, `rate at 200: ${rate(200)}`);
-  assert.ok(Math.abs(rate(3000) - 0.4 * STAR_CHANCE) < 0.015, `rate at 3000: ${rate(3000)}`);
-});
-
-test('generosity: regular chances for (multi-)line clears and star rate', () => {
+test('generosity: regular chances for (multi-)line clears', () => {
   // On boards from real play that have near-complete lines, how often does a tray offer a clear?
   const boards = sampleBoards(300, 3000).filter((b) => filledCount(b) >= 20);
   const rng = createRng(55);
-  let offers = 0, multi = 0, pieces = 0, stars = 0;
+  let offers = 0, multi = 0;
   for (const board of boards) {
     const tray = dealTray(board, rng, { score: 0, nextUid: 1 });
     let best = 0;
     for (const p of tray) {
-      pieces++;
-      if (p.star >= 0) stars++;
       for (let r = 0; r <= 8 - p.rows; r++) {
         for (let c = 0; c <= 8 - p.cols; c++) {
           const ok = p.cells.every(([dr, dc]) => board.cells[(r + dr) * 8 + c + dc] === 0);
@@ -250,11 +211,9 @@ test('generosity: regular chances for (multi-)line clears and star rate', () => 
   }
   const n = boards.length;
   assert.ok(n > 100);
-  if (process.env.CORE_DEBUG) console.log({ n, offers, multi, rate: stars / pieces });
+  if (process.env.CORE_DEBUG) console.log({ n, offers, multi });
   assert.ok(offers / n > 0.5, `a clear is on offer often (${offers}/${n})`);
   assert.ok(multi / n > 0.1, `multi-line clears on offer regularly (${multi}/${n})`);
-  const rate = stars / pieces;
-  assert.ok(Math.abs(rate - STAR_CHANCE) < 0.06, `star rate ${rate}`);
 });
 
 test('dealTray is fast, early and late in a game', () => {

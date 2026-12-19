@@ -3,25 +3,31 @@ import assert from 'node:assert/strict';
 import * as core from '../../js/core/index.js';
 import {
   SHAPES, SHAPE_BY_ID, createRng, placementPoints, clearPoints, BOARD_SIZE, TRAY_SIZE, HUE_COUNT,
-  SWAP_COST, HINT_COST, MAX_STARS, COMBO_WINDOW, ALL_CLEAR_BONUS, STAR_CHANCE, COMBO_CAP,
+  COMBO_WINDOW, ALL_CLEAR_BONUS,
 } from '../../js/core/index.js';
 import { piece } from './helpers.mjs';
 
 test('constants match the contract', () => {
   assert.deepEqual(
-    { BOARD_SIZE, TRAY_SIZE, HUE_COUNT, SWAP_COST, HINT_COST, MAX_STARS, COMBO_WINDOW, ALL_CLEAR_BONUS, STAR_CHANCE },
-    { BOARD_SIZE: 8, TRAY_SIZE: 3, HUE_COUNT: 7, SWAP_COST: 3, HINT_COST: 1, MAX_STARS: 9, COMBO_WINDOW: 3,
-      ALL_CLEAR_BONUS: 300, STAR_CHANCE: 0.22 },
+    { BOARD_SIZE, TRAY_SIZE, HUE_COUNT, COMBO_WINDOW, ALL_CLEAR_BONUS },
+    { BOARD_SIZE: 8, TRAY_SIZE: 3, HUE_COUNT: 7, COMBO_WINDOW: 3, ALL_CLEAR_BONUS: 300 },
   );
 });
 
 test('index exports the whole public API', () => {
   for (const name of ['SHAPES', 'SHAPE_BY_ID', 'createRng', 'createBoard', 'cloneBoard', 'canPlace', 'placePiece',
     'findClears', 'applyClears', 'previewPlacement', 'validPlacements', 'fitsAnywhere', 'isEmpty', 'filledCount',
-    'placementPoints', 'clearPoints', 'dealTray', 'dealRescue', 'Game']) {
+    'placementPoints', 'clearPoints', 'dealTray', 'isTraySolvable', 'difficultyFor', 'Game', 'SAVE_VERSION']) {
     assert.ok(name in core, name);
   }
-  for (const fn of ['createRng', 'createBoard', 'dealTray', 'dealRescue', 'placementPoints', 'clearPoints']) {
+  assert.equal(core.SAVE_VERSION, 2);
+  assert.deepEqual(Object.keys(core).sort(), [
+    'ALL_CLEAR_BONUS', 'BOARD_SIZE', 'COMBO_WINDOW', 'Game', 'HUE_COUNT', 'SAVE_VERSION', 'SHAPES', 'SHAPE_BY_ID',
+    'TRAY_SIZE', 'applyClears', 'canPlace', 'clearPoints', 'cloneBoard', 'createBoard', 'createRng', 'dealTray',
+    'difficultyFor', 'filledCount', 'findClears', 'fitsAnywhere', 'isEmpty', 'isTraySolvable', 'placePiece',
+    'placementPoints', 'previewPlacement', 'validPlacements',
+  ], 'nothing else is exported');
+  for (const fn of ['createRng', 'createBoard', 'dealTray', 'placementPoints', 'clearPoints']) {
     assert.equal(typeof core[fn], 'function');
   }
 });
@@ -84,12 +90,13 @@ test('scoring', () => {
   assert.equal(clearPoints(0, 3), 0);
 });
 
-test('scoring: the combo multiplier is capped at COMBO_CAP', () => {
-  assert.equal(COMBO_CAP, 10);
+test('scoring: the combo multiplier has no upper limit', () => {
   assert.equal(clearPoints(1, 9), 90);
   assert.equal(clearPoints(1, 10), 100);
-  assert.equal(clearPoints(1, 11), 100);
-  assert.equal(clearPoints(2, 250), 400);
-  assert.equal(clearPoints(3, COMBO_CAP + 1), 10 * 9 * COMBO_CAP);
-  for (let c = 1; c < 40; c++) assert.equal(clearPoints(2, c), 40 * Math.min(c, COMBO_CAP));
+  assert.equal(clearPoints(1, 11), 110);
+  assert.equal(clearPoints(2, 250), 10000);
+  assert.equal(clearPoints(3, 400), 10 * 9 * 400);
+  for (let c = 1; c < 400; c++) assert.equal(clearPoints(2, c), 40 * c);
+  // a combo below 1 still scores the plain 10 × n²
+  assert.equal(clearPoints(2, 0), 40);
 });

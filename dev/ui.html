@@ -56,7 +56,7 @@ function stubMeta() {
   const ach = [
     { id: 'a', title: 'Squeaky Clean', desc: 'Clear your very first line.', icon: '🧽', unlocked: true, unlockedAt: 3 },
     { id: 'b', title: 'Double Bubble', desc: 'Clear lines on two moves in a row.', icon: '💫', unlocked: true, unlockedAt: 2 },
-    { id: 'c', title: 'Star Catcher', desc: 'Clear a starred tile to grab a star.', icon: '⭐', unlocked: true, unlockedAt: 1 },
+    { id: 'c', title: 'Triple Treat', desc: 'Clear three lines with one block.', icon: '🍰', unlocked: true, unlockedAt: 1 },
     { id: 'd', title: 'On a Roll', desc: 'Reach a combo of 5.', icon: '🔥', unlocked: false, unlockedAt: null, progress: [3, 5] },
     { id: 'e', title: 'Thousand Club', desc: 'Score 1,000 points in one game.', icon: '🥉', unlocked: false, unlockedAt: null, progress: [640, 1000] },
     { id: 'f', title: 'Clean Sweep', desc: 'Empty the whole board.', icon: '✨', unlocked: false, unlockedAt: null },
@@ -103,7 +103,6 @@ const logEl = document.createElement('div');
 logEl.id = 'log';
 const log = (...a) => { logEl.textContent = a.join(' ') + '\n' + logEl.textContent.slice(0, 2000); };
 let game = null;
-let swapMode = false;
 const getState = () => (game ? game.state : null);
 const canvas = document.getElementById('stage');
 const renderer = createRenderer
@@ -115,11 +114,8 @@ const actions = {
   continueMode(mode) { log('continueMode', mode); newGame(mode); },
   resume() { log('resume'); if (!game) newGame('classic'); },
   restart() { log('restart'); newGame(game ? game.state.mode : 'classic'); },
-  pause() { log('pause'); setSwap(false); },
+  pause() { log('pause'); },
   suggestMove() { return null; },
-  requestSwap() { log('requestSwap'); setSwap(!swapMode); },
-  cancelSwap() { log('cancelSwap'); setSwap(false); },
-  requestHint() { log('requestHint'); if (game) dispatch(game.hint()); },
   setSetting(k, v) { log('setSetting', k, JSON.stringify(v)); meta.settings.set(k, v); renderer && renderer.refreshTheme(); },
   sound(n) { log('sound', n); },
   install() { log('install'); return Promise.resolve(false); },
@@ -130,38 +126,34 @@ const actions = {
 const ui = createUI({ meta, getState, actions, getLayout: () => renderer && renderer.getLayout() });
 document.getElementById('devbox').append(logEl);
 
-function setSwap(on) { swapMode = on; ui.setSwapMode(on); renderer && renderer.setSwapMode(on); }
-function dispatch(events) { renderer && renderer.handleEvents(events); ui.handleEvents(events, game.state); }
 function newGame(mode) {
   game = Game ? new Game({ mode, seed: 777 }) : fakeGame(mode);
-  setSwap(false);
   renderer && renderer.reset();
   ui.sync(game.state, { dateKey: mode === 'daily' ? meta.daily.todayKey() : null });
 }
 function fakeGame(mode) {
-  return { state: { mode, seed: 1, board: { size: 8, cells: Array(64).fill(0), stars: Array(64).fill(0) }, tray: [null, null, null],
-    score: 0, combo: 0, sinceClear: 0, stars: 0, status: 'playing', stuck: false, turn: 0,
-    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 } } };
+  return { state: { mode, seed: 1, board: { size: 8, cells: Array(64).fill(0) }, tray: [null, null, null],
+    score: 0, combo: 0, sinceClear: 0, status: 'playing', turn: 0,
+    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, allClears: 0 } } };
 }
 
 function fillBoard(fraction, seed = 3) {
   let x = seed;
   const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
   const cells = Array(64).fill(0);
-  const stars = Array(64).fill(0);
-  for (let i = 0; i < 64; i++) if (rnd() < fraction) { cells[i] = 1 + Math.floor(rnd() * 7); if (rnd() < 0.08) stars[i] = 1; }
+  for (let i = 0; i < 64; i++) if (rnd() < fraction) cells[i] = 1 + Math.floor(rnd() * 7);
   // keep rows/cols from being full
   for (let r = 0; r < 8; r++) cells[r * 8 + ((r * 3) % 8)] = 0;
-  return { size: 8, cells, stars };
+  return { size: 8, cells };
 }
 
 const SCENES = {
   fresh: {},
-  mid: { score: 2340, combo: 3, sinceClear: 1, stars: 5, fill: 0.35 },
-  last: { score: 8760, combo: 4, sinceClear: 2, stars: 2, fill: 0.45 },
-  beaten: { score: 13020, combo: 2, sinceClear: 0, stars: 9, fill: 0.4 },
-  stuck: { score: 4410, combo: 0, sinceClear: 0, stars: 4, stuck: true, fill: 0.7 },
-  nostars: { score: 120, stars: 0, fill: 0.1 },
+  mid: { score: 2340, combo: 3, sinceClear: 1, fill: 0.35 },
+  last: { score: 8760, combo: 4, sinceClear: 2, fill: 0.45 },
+  beaten: { score: 13020, combo: 2, sinceClear: 0, fill: 0.4 },
+  long: { score: 9876543, combo: 137, sinceClear: 1, fill: 0.4 },
+  early: { score: 120, fill: 0.1 },
 };
 
 window.harness = {
@@ -171,19 +163,15 @@ window.harness = {
     newGame(mode);
     const sc = SCENES[name] || {};
     const s = game.state;
-    const stats = { ...s.stats, lines: 31, bestCombo: 4, maxLines: 3, placed: 58, stars: 7 };
+    const stats = { ...s.stats, lines: 31, bestCombo: Math.max(4, sc.combo ?? 0), maxLines: 3, placed: 58 };
     Object.assign(s, {
-      score: sc.score ?? 0, combo: sc.combo ?? 0, sinceClear: sc.sinceClear ?? 0, stars: sc.stars ?? 0,
-      stuck: !!sc.stuck, stats,
+      score: sc.score ?? 0, combo: sc.combo ?? 0, sinceClear: sc.sinceClear ?? 0, stats,
       board: sc.fill ? fillBoard(sc.fill) : s.board,
     });
     ui.sync(s);
     ui.show(null);
-    if (name === 'swap') setSwap(true);
   },
-  swapMode(on = true) { setSwap(on); },
   events(events) { const s = game.state; for (const e of events) if (e.type === 'score') { s.score = e.score; } ui.handleEvents(events, s); },
-  starGain(n = 2) { const s = game.state; s.stars = Math.min(9, s.stars + n); ui.handleEvents([{ type: 'stars', collected: n, gained: n, total: s.stars, cells: [] }], s); },
   clear(lines = 2) {
     const s = game.state; s.combo += 1; s.sinceClear = 0; const pts = 10 * lines * lines * s.combo; s.score += pts;
     ui.handleEvents([{ type: 'cleared', rows: [0], cols: [], lines, cells: [], points: pts, combo: s.combo }, { type: 'score', score: s.score, delta: pts }], s);
@@ -202,7 +190,7 @@ window.harness = {
     const first = opts.first ?? prev === 0;
     const isBest = opts.isBest ?? (score > prev || (first && mode === 'classic'));
     ui.show('results', {
-      mode, score, stats: s ? s.stats : { lines: 12, bestCombo: 3, maxLines: 2, placed: 30, stars: 4 },
+      mode, score, stats: s ? s.stats : { lines: 12, bestCombo: 3, maxLines: 2, placed: 30 },
       record: { isBest, previousBest: prev, best: Math.max(prev, score), first },
       dateKey: mode === 'daily' ? meta.daily.todayKey() : null,
       dayStreak: opts.dayStreak ?? meta.records.get().dayStreak,
@@ -213,13 +201,12 @@ window.harness = {
   toast(kind = 'info') {
     if (kind === 'achievement') ui.toast('🔥 On a Roll', { kind: 'achievement', achievement: { title: 'On a Roll', icon: '🔥', desc: 'Reach a combo of 5.' } });
     else if (kind === 'two') {
-      ui.toast('Star Catcher', { kind: 'achievement', achievement: { title: 'Star Catcher', icon: '⭐' } });
+      ui.toast('Triple Treat', { kind: 'achievement', achievement: { title: 'Triple Treat', icon: '🍰' } });
       ui.toast('Clean Sweep', { kind: 'achievement', achievement: { title: 'Clean Sweep', icon: '✨' } });
-    } else ui.toast('No block fits. Try a Swap!');
+    } else ui.toast('Saved. Pick up where you left off any time.');
   },
   theme(t) { actions.setSetting('theme', t); },
   installable(kind = 'prompt') { ui.setInstallable(true, kind); },
-  starTarget() { return ui.getStarTarget(); },
 };
 
 // Controls
@@ -238,12 +225,10 @@ add('close', () => ui.show(null));
 head('Play scenes');
 for (const n of Object.keys(SCENES)) add(n, () => harness.play(n));
 add('daily', () => harness.play('mid', 'daily'));
-add('swap mode', () => harness.swapMode(!swapMode));
+add('daily long', () => harness.play('long', 'daily'));
 head('Events');
-add('+stars', () => harness.starGain(2));
 add('clear 2', () => harness.clear(2));
 add('miss', () => harness.miss());
-add('stuck', () => { game.state.stuck = true; ui.handleEvents([{ type: 'stuck' }], game.state); });
 add('toast', () => harness.toast());
 add('ach toast', () => harness.toast('achievement'));
 add('2 toasts', () => harness.toast('two'));
@@ -256,7 +241,6 @@ function fit() {
   if (!renderer) return;
   if (typeof renderer.setInsets === 'function') renderer.setInsets(ui.getStageInsets());
   renderer.resize();
-  try { const t = ui.getStarTarget(); renderer.setStarTarget(t.x, t.y); } catch {}
 }
 ui.onResize(fit);
 fit();

@@ -8,7 +8,7 @@ import {
 import { todayKey, addDays, daysBetween, isDateKey, parseKey, seedFor } from '../../js/meta/daily.js';
 import { device, boot } from './fakes.mjs';
 
-const stats = (o = {}) => ({ placed: 10, cellsPlaced: 30, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0, ...o });
+const stats = (o = {}) => ({ placed: 10, cellsPlaced: 30, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, allClears: 0, ...o });
 
 test('classic recordGame: isBest / previousBest / best and aggregates', () => {
   let r = emptyRecords();

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  Game, fitsAnywhere, isEmpty, SWAP_COST, MAX_STARS, ALL_CLEAR_BONUS, TRAY_SIZE, COMBO_CAP,
-  createRng, dealTray,
+  Game, fitsAnywhere, isEmpty, findClears, ALL_CLEAR_BONUS, TRAY_SIZE, SAVE_VERSION, createRng, dealTray,
 } from '../../js/core/index.js';
 import { gameWith, piece, boardFrom } from './helpers.mjs';
 
@@ -13,19 +13,19 @@ const CHECKER = Array.from({ length: 8 }, (_, r) => (r % 2 ? '1.1.1.1.' : '.1.1.
 test('new game: initial state shape', () => {
   const g = new Game({ seed: 7 });
   const s = g.state;
-  assert.deepEqual(Object.keys(s), ['mode', 'seed', 'board', 'tray', 'score', 'combo', 'sinceClear', 'stars',
-    'status', 'stuck', 'turn', 'stats']);
+  assert.deepEqual(Object.keys(s), ['mode', 'seed', 'board', 'tray', 'score', 'combo', 'sinceClear', 'status',
+    'turn', 'stats']);
   assert.equal(s.mode, 'classic');
   assert.equal(s.seed, 7);
   assert.ok(isEmpty(s.board));
   assert.equal(s.tray.length, TRAY_SIZE);
   assert.deepEqual(s.tray.map((p) => p.uid), [1, 2, 3]);
-  assert.deepEqual([s.score, s.combo, s.sinceClear, s.stars, s.status, s.stuck, s.turn],
-    [0, 0, 0, 0, 'playing', false, 0]);
-  assert.deepEqual(s.stats, { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0,
-    swaps: 0, hints: 0, allClears: 0 });
+  assert.deepEqual([s.score, s.combo, s.sinceClear, s.status, s.turn], [0, 0, 0, 'playing', 0]);
+  assert.deepEqual(s.stats, { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0,
+    allClears: 0 });
+  assert.deepEqual(Object.keys(s.board), ['size', 'cells']);
   for (const p of s.tray) {
-    assert.deepEqual(Object.keys(p), ['uid', 'shapeId', 'hue', 'cells', 'rows', 'cols', 'star']);
+    assert.deepEqual(Object.keys(p), ['uid', 'shapeId', 'hue', 'cells', 'rows', 'cols']);
   }
 });
 
@@ -83,7 +83,8 @@ test('single row clear', () => {
   assert.deepEqual(Object.keys(cl), ['type', 'rows', 'cols', 'lines', 'cells', 'points', 'combo']);
   assert.deepEqual([cl.rows, cl.cols, cl.lines, cl.points, cl.combo], [[0], [], 1, 10, 1]);
   assert.equal(cl.cells.length, 8);
-  assert.deepEqual(cl.cells[7], { row: 0, col: 7, hue: 2, star: 0 });
+  assert.deepEqual(cl.cells[7], { row: 0, col: 7, hue: 2 });
+  assert.deepEqual(cl.cells[0], { row: 0, col: 0, hue: 1 });
   assert.deepEqual(ev[2], { type: 'score', score: 11, delta: 11 });
   const s = g.state;
   assert.deepEqual([s.combo, s.sinceClear, s.stats.lines, s.stats.clears, s.stats.bestCombo, s.stats.maxLines],
@@ -109,50 +110,15 @@ test('row + column at once: shared cell cleared and reported once', () => {
   assert.deepEqual(g.state.board.cells.filter(Boolean), [5]);
 });
 
-test('stars: collected vs gained under the cap', () => {
+test('All Clear: bonus and event order', () => {
   const g = gameWith({
-    board: ['1*1*111.', '', '', '', '', '', '', '2'],
-    tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), null],
-    stars: MAX_STARS - 1,
-  });
-  const ev = g.place(0, 0, 7);
-  assert.deepEqual(types(ev), ['placed', 'cleared', 'stars', 'score']);
-  assert.deepEqual(ev[2], { type: 'stars', collected: 2, gained: 1, total: MAX_STARS, cells: [[0, 1], [0, 3]] });
-  assert.equal(g.state.stars, MAX_STARS);
-  assert.equal(g.state.stats.stars, 1);
-  // at the cap: collected but nothing gained
-  const g2 = gameWith({
-    board: ['1*11111.', '', '', '', '', '', '', '2'],
-    tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), null],
-    stars: MAX_STARS,
-  });
-  const ev2 = g2.place(0, 0, 7);
-  assert.deepEqual(ev2[2], { type: 'stars', collected: 1, gained: 0, total: MAX_STARS, cells: [[0, 1]] });
-  // placing a starred piece and clearing it collects that star
-  const g3 = gameWith({
-    board: ['111111..', '', '', '', '', '', '', '2'],
-    tray: [piece('i2h', { uid: 1, star: 1 }), piece('dot', { uid: 2 }), null],
-  });
-  const ev3 = g3.place(0, 0, 6);
-  assert.deepEqual(ev3.find((e) => e.type === 'stars'), { type: 'stars', collected: 1, gained: 1, total: 1, cells: [[0, 7]] });
-});
-
-test('placing a starred piece puts the star on the board', () => {
-  const g = gameWith({ tray: [piece('i3v', { uid: 1, star: 2 }), piece('dot', { uid: 2 }), null] });
-  g.place(0, 1, 1);
-  assert.equal(g.state.board.stars[3 * 8 + 1], 1);
-  assert.equal(g.state.board.stars.filter(Boolean).length, 1);
-});
-
-test('All Clear: bonus, event order with stars', () => {
-  const g = gameWith({
-    board: ['11*1111.'],
+    board: ['1131111.'],
     tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), null],
   });
   const ev = g.place(0, 0, 7);
-  assert.deepEqual(types(ev), ['placed', 'cleared', 'stars', 'allClear', 'score']);
-  assert.deepEqual(ev[3], { type: 'allClear', points: ALL_CLEAR_BONUS });
-  assert.deepEqual(ev[4], { type: 'score', score: 1 + 10 + ALL_CLEAR_BONUS, delta: 1 + 10 + ALL_CLEAR_BONUS });
+  assert.deepEqual(types(ev), ['placed', 'cleared', 'allClear', 'score']);
+  assert.deepEqual(ev[2], { type: 'allClear', points: ALL_CLEAR_BONUS });
+  assert.deepEqual(ev[3], { type: 'score', score: 1 + 10 + ALL_CLEAR_BONUS, delta: 1 + 10 + ALL_CLEAR_BONUS });
   assert.ok(isEmpty(g.state.board));
   assert.equal(g.state.stats.allClears, 1);
 });
@@ -174,22 +140,31 @@ test('combo grows on consecutive clears and multiplies clear points', () => {
   assert.equal(g.state.score, 1 + 10 + 1 + 20);
 });
 
-test('combo beyond COMBO_CAP: the streak keeps counting, the multiplier stops at the cap', () => {
+test('long combos: the multiplier is the real streak, with no upper limit', () => {
   const g = gameWith({
     board: ['1111111.', '1111111.', '', '', '', '', '', '2'],
     tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), piece('o2', { uid: 3 })],
-    combo: COMBO_CAP - 1, sinceClear: 1, score: 500,
+    combo: 9, sinceClear: 1, score: 500,
   });
   let ev = g.place(0, 0, 7);
-  assert.equal(ev[1].combo, COMBO_CAP);
-  assert.equal(ev[1].points, 10 * COMBO_CAP);
+  assert.equal(ev[1].combo, 10);
+  assert.equal(ev[1].points, 100);
   ev = g.place(1, 1, 7);
-  assert.equal(ev[1].combo, COMBO_CAP + 1, 'cleared.combo is the real streak');
-  assert.equal(ev[1].points, 10 * COMBO_CAP, 'points use the capped multiplier');
-  assert.equal(g.state.combo, COMBO_CAP + 1);
-  assert.equal(g.state.stats.bestCombo, COMBO_CAP + 1);
-  assert.equal(g.state.score, 500 + 1 + 10 * COMBO_CAP + 1 + 10 * COMBO_CAP);
-  // a combo above the cap still ends (and reports the real streak) after COMBO_WINDOW misses
+  assert.equal(ev[1].combo, 11);
+  assert.equal(ev[1].points, 110);
+  assert.equal(g.state.combo, 11);
+  assert.equal(g.state.stats.bestCombo, 11);
+  assert.equal(g.state.score, 500 + 1 + 100 + 1 + 110);
+  // a streak in the hundreds: a double clear at combo 300 scores 10 × 2² × 300
+  const big = gameWith({
+    board: ['1111111.', '.......1', '.......1', '.......1', '.......1', '.......1', '.......1', '1......1'],
+    tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), null],
+    combo: 299, sinceClear: 2,
+  });
+  ev = big.place(0, 0, 7);
+  assert.deepEqual([ev[1].lines, ev[1].combo, ev[1].points], [2, 300, 12000]);
+  assert.equal(big.state.score, 1 + 12000);
+  // a long combo still ends (and reports the real streak) after COMBO_WINDOW misses
   const g2 = gameWith({ tray: [piece('dot', { uid: 1 }), piece('dot', { uid: 2 }), piece('dot', { uid: 3 })],
     combo: 25, sinceClear: 2 });
   ev = g2.place(0, 4, 4);
@@ -234,43 +209,21 @@ test('tray refills when the last piece is placed; uids continue', () => {
   for (const p of g.state.tray) assert.ok(p);
 });
 
-test('stuck when nothing fits but a Swap is affordable; Swap unsticks', () => {
-  const g = gameWith({ board: CHECKER, tray: [piece('dot', { uid: 1 }), piece('o3', { uid: 2 }), null], stars: SWAP_COST });
+test('game over as soon as no tray piece fits', () => {
+  const g = gameWith({ board: CHECKER, tray: [piece('dot', { uid: 1 }), piece('o3', { uid: 2 }), null] });
   const oldBoard = g.state.board;
-  const ev = g.place(0, 0, 0);
-  assert.deepEqual(types(ev), ['placed', 'score', 'stuck']);
-  assert.deepEqual(ev[2], { type: 'stuck' });
-  assert.equal(g.state.stuck, true);
-  assert.equal(g.state.status, 'playing');
-  assert.notEqual(g.state.board, oldBoard);
-  // hint is refused while stuck: there is no move to show
-  assert.deepEqual(g.hint(), [{ type: 'invalid', action: 'hint', reason: 'noMoves' }]);
-  assert.equal(g.state.stars, SWAP_COST);
-  const oldPiece = g.state.tray[1];
-  const sw = g.swap(1);
-  assert.deepEqual(types(sw), ['swap']);
-  assert.equal(sw[0].trayIndex, 1);
-  assert.equal(sw[0].oldPiece, oldPiece);
-  assert.equal(sw[0].stars, 0);
-  assert.equal(sw[0].newPiece, g.state.tray[1]);
-  assert.ok(fitsAnywhere(g.state.board, sw[0].newPiece));
-  assert.equal(g.state.stuck, false);
-  assert.equal(g.state.stars, 0);
-  assert.equal(g.state.stats.swaps, 1);
-});
-
-test('game over when nothing fits and a Swap is not affordable', () => {
-  const g = gameWith({ board: CHECKER, tray: [piece('dot', { uid: 1 }), piece('o3', { uid: 2 }), null], stars: SWAP_COST - 1 });
   const ev = g.place(0, 0, 0);
   assert.deepEqual(types(ev), ['placed', 'score', 'gameOver']);
   assert.deepEqual(ev[2], { type: 'gameOver', score: 1, stats: g.state.stats });
+  assert.equal(ev[2].stats, g.state.stats);
   assert.equal(g.state.status, 'over');
-  assert.equal(g.state.stuck, false);
+  assert.notEqual(g.state.board, oldBoard);
   const before = snapshot(g);
   assert.deepEqual(g.place(1, 0, 0), [{ type: 'invalid', action: 'place', reason: 'over' }]);
-  assert.deepEqual(g.swap(1), [{ type: 'invalid', action: 'swap', reason: 'over' }]);
-  assert.deepEqual(g.hint(), [{ type: 'invalid', action: 'hint', reason: 'over' }]);
   assert.equal(g.canPlace(1, 0, 0), false);
+  assert.equal(g.preview(1, 0, 0).valid, false);
+  assert.deepEqual(Object.getOwnPropertyNames(Game.prototype).filter((k) => !k.startsWith('_')),
+    ['constructor', 'state', 'canPlace', 'preview', 'place', 'subscribe', 'serialize'], 'the whole action API');
   assert.equal(snapshot(g), before);
 });
 
@@ -278,7 +231,6 @@ test('invalid actions change nothing and reach subscribers', () => {
   const g = gameWith({
     board: ['1'],
     tray: [piece('o2', { uid: 1 }), null, piece('i5h', { uid: 2 })],
-    stars: 2,
   });
   const seen = [];
   g.subscribe((events, state) => seen.push([events, state]));
@@ -296,9 +248,6 @@ test('invalid actions change nothing and reach subscribers', () => {
     [() => g.place(2, 0, 4), 'place', 'blocked'],
     [() => g.place(0, NaN, 0), 'place', 'badCell'],
     [() => g.place(0, 1, undefined), 'place', 'badCell'],
-    [() => g.swap(0), 'swap', 'notEnoughStars'],
-    [() => g.swap(1), 'swap', 'emptySlot'],
-    [() => g.swap(5), 'swap', 'badIndex'],
   ];
   for (const [fn, action, reason] of cases) {
     const ev = fn();
@@ -308,30 +257,6 @@ test('invalid actions change nothing and reach subscribers', () => {
   }
   assert.equal(snapshot(g), before);
   for (const k of Object.keys(fields)) assert.equal(s[k], fields[k], `field ${k} untouched`);
-  const g0 = gameWith({ stars: 0 });
-  assert.deepEqual(g0.hint(), [{ type: 'invalid', action: 'hint', reason: 'notEnoughStars' }]);
-});
-
-test('swap and hint effects', () => {
-  const g = gameWith({ stars: 5 });
-  const s = g.state;
-  const board = s.board;
-  const nextUid = g.serialize().nextUid;
-  const old = s.tray[2];
-  const oldTray = s.tray;
-  const ev = g.swap(2);
-  assert.deepEqual(Object.keys(ev[0]), ['type', 'trayIndex', 'oldPiece', 'newPiece', 'stars']);
-  assert.equal(ev[0].oldPiece, old);
-  assert.equal(ev[0].newPiece.uid, nextUid);
-  assert.equal(s.stars, 2);
-  assert.notEqual(s.tray, oldTray);
-  assert.equal(oldTray[2], old);
-  assert.equal(s.board, board, 'board untouched by swap');
-  const h = g.hint();
-  assert.deepEqual(h, [{ type: 'hint', stars: 1 }]);
-  assert.equal(s.stars, 1);
-  assert.equal(s.stats.hints, 1);
-  assert.equal(g.state, s);
 });
 
 test('canPlace and preview wrappers', () => {
@@ -354,7 +279,7 @@ test('subscribe / unsubscribe; a throwing subscriber does not break the game', (
   console.error = () => {};
   try {
     const offBoom = g.subscribe(() => { throw new Error('boom'); });
-    const ev = g.hint();
+    const ev = g.place(-1, 0, 0);
     assert.equal(ev[0].type, 'invalid');
     offBoom();
   } finally {
@@ -362,7 +287,7 @@ test('subscribe / unsubscribe; a throwing subscriber does not break the game', (
   }
   assert.equal(calls, 1);
   off();
-  g.hint();
+  g.place(-1, 0, 0);
   assert.equal(calls, 1);
   assert.throws(() => g.subscribe(null));
 });
@@ -399,7 +324,10 @@ test('serialize: JSON-safe, round-trips exactly, restored game deals the same fu
     for (let r = 0; r < 8 && !done; r++) for (let c = 0; c < 8 && !done; c++) if (g.canPlace(idx, r, c)) { g.place(idx, r, c); done = true; }
   }
   const data = g.serialize();
-  assert.equal(data.v, 1);
+  assert.equal(data.v, SAVE_VERSION);
+  assert.equal(SAVE_VERSION, 2);
+  assert.deepEqual(Object.keys(data), ['v', 'mode', 'seed', 'rng', 'nextUid', 'board', 'tray', 'score', 'combo',
+    'sinceClear', 'status', 'turn', 'stats']);
   const json = JSON.parse(JSON.stringify(data));
   assert.deepEqual(json, data);
   const h = Game.deserialize(json);
@@ -407,14 +335,7 @@ test('serialize: JSON-safe, round-trips exactly, restored game deals the same fu
   assert.deepEqual(h.state, g.state);
   // same moves → same events and same state forever after
   for (let i = 0; i < 60 && g.state.status === 'playing'; i++) {
-    const s = g.state;
     let move = null;
-    if (s.stuck) {
-      const a = g.swap(s.tray.findIndex(Boolean));
-      const b = h.swap(h.state.tray.findIndex(Boolean));
-      assert.deepEqual(b, a);
-      continue;
-    }
     for (let t = 0; t < 3 && !move; t++) for (let r = 0; r < 8 && !move; r++) for (let c = 0; c < 8 && !move; c++) if (g.canPlace(t, r, c)) move = [t, r, c];
     assert.deepEqual(h.place(...move), g.place(...move));
     assert.deepEqual(h.serialize(), g.serialize());
@@ -426,7 +347,9 @@ test('deserialize rejects malformed data', () => {
   const bad = [];
   const mut = (fn) => { const d = structuredClone(good); fn(d); bad.push(d); };
   bad.push(null, undefined, 42, 'x', [], {});
-  mut((d) => { d.v = 2; });
+  mut((d) => { d.v = 3; });
+  mut((d) => { d.v = 0; });
+  mut((d) => { d.v = '2'; });
   mut((d) => { delete d.v; });
   mut((d) => { d.mode = 'zen'; });
   mut((d) => { d.seed = -1; });
@@ -436,12 +359,10 @@ test('deserialize rejects malformed data', () => {
   mut((d) => { d.nextUid = 2; }); // tray uids 1..3 must be < nextUid
   mut((d) => { d.board.size = 9; });
   mut((d) => { d.board.cells.pop(); });
-  mut((d) => { d.board.stars.push(0); });
+  mut((d) => { d.board.cells = 'x'; });
   mut((d) => { d.board.cells[0] = 8; });
   mut((d) => { d.board.cells[0] = -1; });
   mut((d) => { d.board.cells[0] = '1'; });
-  mut((d) => { d.board.stars[0] = 1; }); // star on an empty cell
-  mut((d) => { d.board.stars[0] = 2; d.board.cells[0] = 1; });
   mut((d) => { for (let c = 0; c < 8; c++) d.board.cells[c] = 1; }); // full row
   mut((d) => { d.board = null; });
   mut((d) => { d.tray.pop(); });
@@ -451,8 +372,6 @@ test('deserialize rejects malformed data', () => {
   mut((d) => { d.tray[0].cells = []; });
   mut((d) => { d.tray[0].cells[0] = [9, 9]; });
   mut((d) => { d.tray[0].cells.push(d.tray[0].cells[0]); });
-  mut((d) => { d.tray[0].star = d.tray[0].cells.length; });
-  mut((d) => { d.tray[0].star = -2; });
   mut((d) => { d.tray[0].rows = 0; });
   mut((d) => { d.tray[0].uid = d.tray[1].uid; });
   mut((d) => { d.tray[0].shapeId = 5; });
@@ -460,21 +379,18 @@ test('deserialize rejects malformed data', () => {
   mut((d) => { d.score = -5; });
   mut((d) => { d.score = 1.5; });
   mut((d) => { d.combo = '1'; });
-  mut((d) => { d.stars = MAX_STARS + 1; });
   mut((d) => { d.status = 'paused'; });
-  mut((d) => { d.stuck = 'no'; });
   mut((d) => { delete d.stats; });
   mut((d) => { delete d.stats.lines; });
-  mut((d) => { d.stats.hints = -1; });
+  mut((d) => { d.stats.allClears = -1; });
   for (const d of bad) assert.throws(() => Game.deserialize(d), Error, JSON.stringify(d)?.slice(0, 80));
   assert.doesNotThrow(() => Game.deserialize(structuredClone(good)));
 });
 
-test('deserialize leaves no dead end: a nothing-fits save becomes stuck or over', () => {
-  const base = { board: CHECKER, tray: [piece('o3', { uid: 1 }), null, null] };
-  assert.equal(gameWith({ ...base, stars: 3 }).state.stuck, true);
-  const over = gameWith({ ...base, stars: 0 }).state;
+test('deserialize leaves no dead end: a nothing-fits save loads as over', () => {
+  const over = gameWith({ board: CHECKER, tray: [piece('o3', { uid: 1 }), null, null] }).state;
   assert.equal(over.status, 'over');
+  assert.equal(gameWith({ board: CHECKER, tray: [piece('dot', { uid: 1 }), null, null] }).state.status, 'playing');
   assert.equal(boardFrom(CHECKER).cells.length, 64);
 });
 
@@ -488,4 +404,136 @@ test('internals are plain, non-enumerable members (old Safari cannot parse #priv
   const restored = G.deserialize(JSON.parse(JSON.stringify(g.serialize())));
   assert.deepEqual(Object.keys(restored), []);
   assert.deepEqual(restored.serialize(), g.serialize());
+});
+
+// ---- Version 1 saves ---------------------------------------------------------------------------
+// tests/core/fixtures/v1-saves.json holds saves written by the version 1 engine (commit 8bec1b8):
+//   midGame: a daily game at turn 34 with combo 9, stars on the board and on a tray piece, and
+//            stars/swaps/hints in its stats;
+//   stuck:   a game at turn 26 in which no tray piece fits and the player was waiting for a Swap.
+
+const V1 = JSON.parse(readFileSync(new URL('./fixtures/v1-saves.json', import.meta.url), 'utf8'));
+const V1_ONLY_STATS = ['stars', 'swaps', 'hints'];
+const statsWithout = (stats, keys) => Object.fromEntries(Object.entries(stats).filter(([k]) => !keys.includes(k)));
+
+test('v1 fixture: really is a version 1 save with star fields', () => {
+  const d = V1.midGame;
+  assert.equal(d.v, 1);
+  assert.ok(d.board.stars.includes(1));
+  assert.ok(d.tray.some((p) => p && p.star >= 0));
+  assert.ok(d.stars > 0 && d.combo > 0 && d.stuck === false && d.status === 'playing');
+  for (const k of V1_ONLY_STATS) assert.ok(d.stats[k] > 0, k);
+  assert.equal(V1.stuck.v, 1);
+  assert.equal(V1.stuck.stuck, true);
+  assert.equal(V1.stuck.status, 'playing');
+});
+
+test('v1 save: restores the same board, tray, score, combo, turn and rng; star fields dropped', () => {
+  const d = structuredClone(V1.midGame);
+  const g = Game.deserialize(d);
+  assert.deepEqual(d, V1.midGame, 'the input is not mutated');
+  const s = g.state;
+  assert.deepEqual(Object.keys(s), ['mode', 'seed', 'board', 'tray', 'score', 'combo', 'sinceClear', 'status',
+    'turn', 'stats']);
+  assert.deepEqual(s.board, { size: 8, cells: d.board.cells });
+  assert.deepEqual(s.tray, d.tray.map((p) => p && {
+    uid: p.uid, shapeId: p.shapeId, hue: p.hue, cells: p.cells, rows: p.rows, cols: p.cols,
+  }));
+  assert.deepEqual([s.mode, s.seed, s.score, s.combo, s.sinceClear, s.turn, s.status],
+    [d.mode, d.seed, d.score, d.combo, d.sinceClear, d.turn, 'playing']);
+  assert.deepEqual(s.stats, statsWithout(d.stats, V1_ONLY_STATS));
+  assert.deepEqual(Object.keys(s.stats), ['placed', 'cellsPlaced', 'lines', 'clears', 'bestCombo', 'maxLines',
+    'allClears']);
+
+  const out = g.serialize();
+  assert.equal(out.v, SAVE_VERSION);
+  assert.equal(out.rng, d.rng, 'rng state carried over');
+  assert.equal(out.nextUid, d.nextUid, 'uid counter carried over');
+  assert.doesNotMatch(JSON.stringify(out), /star|stuck|swap|hint/i);
+  assert.deepEqual(Game.deserialize(JSON.parse(JSON.stringify(out))).serialize(), out, 'the v2 save round-trips');
+});
+
+test('v1 save: play continues under the new rules', () => {
+  const g = Game.deserialize(structuredClone(V1.midGame));
+  const s = g.state;
+  const rng = createRng(0);
+  rng.setState(V1.midGame.rng);
+  let refilled = false;
+  for (let i = 0; i < 30 && s.status === 'playing'; i++) {
+    let move = null;
+    for (let t = 0; t < 3 && !move; t++) for (let r = 0; r < 8 && !move; r++) for (let c = 0; c < 8 && !move; c++) if (g.canPlace(t, r, c)) move = [t, r, c];
+    const trayBefore = s.tray;
+    const turnBefore = s.turn;
+    const ev = g.place(...move);
+    assert.equal(ev[0].type, 'placed');
+    assert.equal(s.turn, turnBefore + 1);
+    assert.deepEqual(Object.keys(s.board), ['size', 'cells']);
+    const cleared = ev.find((e) => e.type === 'cleared');
+    if (cleared) for (const c of cleared.cells) assert.deepEqual(Object.keys(c), ['row', 'col', 'hue']);
+    const refill = ev.find((e) => e.type === 'trayRefilled');
+    if (refill && !refilled) {
+      // The first refill comes from the restored rng state and uid counter.
+      refilled = true;
+      const after = trayBefore.map((p, k) => (k === move[0] ? null : p));
+      assert.ok(after.every((p) => p === null));
+      const expected = dealTray(g.state.board, rng, { turn: s.turn, nextUid: V1.midGame.nextUid });
+      assert.deepEqual(refill.tray, expected);
+    }
+  }
+  assert.ok(refilled, 'the restored game dealt a new tray');
+});
+
+test('v1 save that was waiting for a Swap loads as over', () => {
+  const d = structuredClone(V1.stuck);
+  const g = Game.deserialize(d);
+  const s = g.state;
+  assert.equal(s.status, 'over');
+  assert.ok(!s.tray.some((p) => p && fitsAnywhere(s.board, p)), 'precondition: nothing fits');
+  assert.deepEqual(s.board.cells, d.board.cells);
+  assert.deepEqual([s.score, s.combo, s.turn], [d.score, d.combo, d.turn]);
+  assert.deepEqual(s.stats, statsWithout(d.stats, V1_ONLY_STATS));
+  assert.deepEqual(g.place(2, 0, 0), [{ type: 'invalid', action: 'place', reason: 'over' }]);
+  const out = g.serialize();
+  assert.equal(out.status, 'over');
+  assert.equal(Game.deserialize(out).state.status, 'over');
+});
+
+test('v1 save: star fields are not read, everything else is validated as strictly as before', () => {
+  // Whatever the star fields hold, they do not matter.
+  const junk = structuredClone(V1.midGame);
+  junk.stars = 'lots';
+  junk.stuck = 7;
+  delete junk.board.stars;
+  junk.tray.forEach((p) => { if (p) p.star = 'x'; });
+  delete junk.stats.swaps;
+  junk.stats.hints = -1;
+  assert.deepEqual(Game.deserialize(junk).serialize(), Game.deserialize(structuredClone(V1.midGame)).serialize());
+  // An over game stays over.
+  const over = structuredClone(V1.midGame);
+  over.status = 'over';
+  assert.equal(Game.deserialize(over).state.status, 'over');
+
+  const bad = [];
+  const mut = (fn) => { const d = structuredClone(V1.midGame); fn(d); bad.push(d); };
+  mut((d) => { d.mode = 'zen'; });
+  mut((d) => { d.seed = -1; });
+  mut((d) => { d.rng = 1.5; });
+  mut((d) => { d.nextUid = 1; });
+  mut((d) => { d.board.size = 9; });
+  mut((d) => { d.board.cells.pop(); });
+  mut((d) => { d.board.cells[0] = 8; });
+  mut((d) => { const r = d.board.cells.findIndex((x, i) => i % 8 === 0 && x === 0); d.board.cells.fill(1, r, r + 8); });
+  mut((d) => { d.tray.pop(); });
+  mut((d) => { d.tray = [null, null, null]; });
+  mut((d) => { d.tray[1].hue = 0; });
+  mut((d) => { d.tray[1].cells[0] = [9, 9]; });
+  mut((d) => { d.tray[2].uid = d.tray[1].uid; });
+  mut((d) => { d.score = -5; });
+  mut((d) => { d.combo = '1'; });
+  mut((d) => { d.status = 'stuck'; });
+  mut((d) => { delete d.stats; });
+  mut((d) => { delete d.stats.placed; });
+  mut((d) => { d.stats.bestCombo = 1.5; });
+  for (const d of bad) assert.throws(() => Game.deserialize(d), Error, JSON.stringify(d).slice(0, 80));
+  assert.ok(findClears(bad[7].board).rows.length > 0, 'precondition: the full-row case really has a full row');
 });

@@ -1,24 +1,26 @@
 // Canvas renderer for the board and tray.
 //
 // Drawing is proportional to what changes:
-// - Two offscreen layers hold everything at rest: the board (frame, sockets, settled tiles) and the
+// - Two offscreen layers hold everything at rest: the board (frame, grid, settled tiles) and the
 //   tray (pieces sitting in their slots). They are patched one cell / one slot at a time when the
 //   state changes, never rebuilt per frame.
 // - Everything that moves (held piece, ghost, highlights, cell animations, particles, texts…) is drawn
 //   each frame on top. A measure pass runs the same draw code with drawing switched off to collect
 //   each item's bounds into a tile grid; only tiles touched this frame or last frame are restored from
 //   the layers and redrawn (under a clip). A held piece costs its own area, not the canvas.
-// - The loop sleeps when nothing moves, and looping decorations (hint, swap mode, stuck) tick at
-//   DECOR_MS instead of every display frame.
+// - The loop sleeps when nothing moves.
 // State transitions (animation ends, particle bursts, sparkle trails) happen in update(), never in
 // draw code, so the measure and draw passes see the same scene.
 
 import { previewPlacement, fitsAnywhere } from '../core/board.js';
-import { BOARD_SIZE, TRAY_SIZE, COMBO_CAP } from '../core/constants.js';
+import { BOARD_SIZE, TRAY_SIZE } from '../core/constants.js';
 import { computeLayout, pieceOriginInSlot, normalizeInsets } from './layout.js';
 import { readTheme, mix } from './theme.js';
-import { createSprites, makeCanvas, roundRectPath, HUE_EMPTY, HUE_DIM, HUE_WHITE } from './sprites.js';
-import { createParticles, P_CHUNK, P_SPARKLE, P_PUFF } from './particles.js';
+import {
+  createSprites, makeCanvas, roundRectPath, HUE_EMPTY, HUE_DIM, HUE_WHITE,
+  NB_N, NB_E, NB_S, NB_W, NB_NE, NB_SE, NB_SW, NB_NW,
+} from './sprites.js';
+import { createParticles, P_CHUNK, P_SPARKLE } from './particles.js';
 import { createDirtyGrid, DIRTY_FULL } from './dirty.js';
 
 /** @typedef {import('./layout.js').Layout} Layout */
@@ -46,8 +48,6 @@ const GOV_WINDOW = 90;
 const GOV_MISS_SHARE = 0.2;
 // Dirty-tile side in CSS px.
 const TILE_CSS = 24;
-// Looping decorations (hint pulse, swap wiggle, stuck glow) tick at ~30 fps.
-export const DECOR_MS = 33;
 
 // Cell animation kinds.
 const FX_NONE = 0;
@@ -57,18 +57,15 @@ const FX_CLEAR = 2;
 // Slot animation kinds.
 const S_NONE = 0;
 const S_DEAL = 1;
-const S_SWAP = 2;
-const S_RETURN = 3;
+const S_RETURN = 2;
 
 // Text kinds.
 const T_FLOAT = 0;
 const T_BANNER = 1;
 
 // Static cell codes in the board layer.
-const C_SOCKET = 0;
-const C_DIM = 8;
-const C_STARBIT = 16;
-const C_UNKNOWN = 255;
+const C_EMPTY = 0;
+const C_UNKNOWN = 0xffff;
 
 // Timings (ms). Nothing here blocks input: a new move simply starts while these play.
 export const PICKUP_MS = 110;
@@ -79,13 +76,7 @@ const CLEAR_POP = 210;
 const CLEAR_RM = 140;
 const DEAL_MS = 220;
 const DEAL_STAGGER = 40;
-const SWAP_OUT = 120;
-const SWAP_IN = 240;
 const RETURN_MS = 200;
-const STAR_FLY = 540;
-const STAR_LAND = 200;
-const STAR_SPARK_MS = 45;
-const SHAKE_MS = 420;
 const THUMP_MS = 300;
 const GO_ROW = 45;
 const GO_CELL = 200;
@@ -106,14 +97,10 @@ const BAND_MS = 360;
 const PRAISE = ['', '', 'Nice!', 'Sweet!', 'Whoa!', 'Unreal!'];
 
 // Particle palette slots: 1..7 hues, then these.
-const C_STAR = 8;
-const C_PUFF = 9;
-const C_WHITE = 10;
-const C_ACCENT = 11;
+const C_GOLD = 8;
+const C_WHITE = 9;
 
 const TEXT_OUTLINE = '#2A1238';
-const DASH = [6, 4];
-const NO_DASH = [];
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -152,7 +139,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   let tctx = null;
   const TL = { x: 0, y: 0, w: 0, h: 0 };
   let layersOk = false;
-  const staticCode = new Uint8Array(N_CELLS).fill(C_UNKNOWN);
+  const staticCode = new Uint16Array(N_CELLS).fill(C_UNKNOWN);
   const slotCode = new Float64Array(TRAY_SIZE).fill(-2);
   const fr = { x: 0, y: 0, w: 0, h: 0, r: 0, lip: 0 }; // board frame, CSS px
 
@@ -160,7 +147,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   let destroyed = false;
   let raf = 0;
   let idleTimer = 0;
-  let decorTimer = 0;
   let lastFrame = 0;
   let lastT = 0;
   let wasContinuous = false;
@@ -189,15 +175,10 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   const pick = { t0: -1e9, x: 0, y: 0, cell: 0, u: 0, v: 0, dx: 0, dy: 0, anchored: false };
   let dragShadow = null; // { canvas, pad } for the held piece
   let dragShadowUid = -1;
-  let hint = null;
-  let hintT0 = 0;
-  let swapMode = false;
-  let starTarget = null;
 
   // ---- per-cell animation grid (event data, so it never depends on the current board) --------
   const fxType = new Uint8Array(N_CELLS);
   const fxHue = new Uint8Array(N_CELLS);
-  const fxStar = new Uint8Array(N_CELLS);
   const fxSpawned = new Uint8Array(N_CELLS);
   const fxT0 = new Float64Array(N_CELLS);
   const fxDelay = new Float32Array(N_CELLS);
@@ -213,17 +194,13 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     end: 0, cut: 0,
     canvas: null, cw: 0, ch: 0, sw: 0, sh: 0,
   }));
-  const flyers = Array.from({ length: 12 }, () => ({
-    on: false, sx: 0, sy: 0, t0: 0, dur: 0, landed: false, rm: false, nextSpark: 0, x: 0, y: 0, k: 0,
-  }));
   const slotFx = Array.from({ length: TRAY_SIZE }, () => ({
-    kind: S_NONE, t0: 0, dur: 0, piece: null, oldPiece: null, fx: 0, fy: 0, fcell: 0, rm: false, shadow: null,
+    kind: S_NONE, t0: 0, dur: 0, piece: null, fx: 0, fy: 0, fcell: 0, rm: false, shadow: null,
   }));
-  const fx = { shakeT0: -1e9, thumpT0: -1e9, thumpAmp: 0, goT0: -1e9, ringT0: -1e9, ringX: 0, ringY: 0 };
+  const fx = { thumpT0: -1e9, thumpAmp: 0, goT0: -1e9, ringT0: -1e9, ringX: 0, ringY: 0 };
   const pendingBurst = { on: false, t: 0 };
   let batchAllClear = false;
-  let bOx = 0; // board offset this frame (shake / thump), CSS px, device-aligned
-  let bOy = 0;
+  let bOy = 0; // board offset this frame (thump), CSS px, device-aligned
 
   // ---- state tracking -------------------------------------------------------------------------
   let lastState = null;
@@ -236,14 +213,20 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   // previewPlacement cache for the held piece.
   const pv = { board: null, uid: -1, row: -99, col: -99, result: null };
   const lineMask = new Uint8Array(N_CELLS); // cells in lines the held piece would complete
+  // What each cell shows (0, a hue, or HUE_DIM), which of its sides touch a cell showing the same
+  // (one slab), and which touch any shown cell (no rounded corner there).
+  const vis = new Uint8Array(N_CELLS);
+  const cellNb = new Uint8Array(N_CELLS);
+  const cellTouch = new Uint8Array(N_CELLS);
+  const ghostGrid = new Uint8Array(N_CELLS); // scratch: cells under the ghost
+  const pieceNbCache = new WeakMap(); // piece -> Uint8Array of neighbour bits, one per cell
   let preview = null; // valid preview for the held piece this frame, or null
   let previewClears = false;
   const placedAt = { r: 3.5, c: 3.5, x: 0, y: 0 };
   // Scratch objects reused every frame.
   const o1 = { x: 0, y: 0, cell: 0 };
   const o2 = { x: 0, y: 0, cell: 0 };
-  const sv = { x: 0, y: 0, cell: 0, alpha: 1, scale: 1, flash: 0, hide: false };
-  const flyTarget = { x: 0, y: 0, inside: false };
+  const sv = { x: 0, y: 0, cell: 0, alpha: 1, scale: 1, hide: false };
 
   // ---- settings, time -------------------------------------------------------------------------
   function reducedMotion() {
@@ -283,10 +266,8 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     sprites.setTheme(theme);
     palette = theme.tiles.slice();
     palette[0] = theme.tiles[1];
-    palette[C_STAR] = theme.star;
-    palette[C_PUFF] = theme.dark ? mix(theme.inkSoft, theme.surface2, 0.4) : mix(theme.inkSoft, '#ffffff', 0.55);
+    palette[C_GOLD] = theme.star;
     palette[C_WHITE] = '#ffffff';
-    palette[C_ACCENT] = theme.accent;
     try {
       // Make sure the display face is ready for canvas text (no-op when already loaded).
       if (typeof document !== 'undefined' && document.fonts && document.fonts.load) {
@@ -415,7 +396,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   function dropPositional() {
     particles.clear();
     for (const tx of texts) tx.on = false;
-    for (const f of flyers) f.on = false;
     for (const b of bands) b.on = false;
     fx.ringT0 = -1e9;
     pendingBurst.on = false;
@@ -438,7 +418,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   // ---- layers ---------------------------------------------------------------------------------
   function buildLayers() {
     computeFrame();
-    // Board layer: frame with its lip, sockets; tiles are patched in by syncStatic().
+    // Board layer: frame with its lip, empty grid; tiles are patched in by syncStatic().
     const bx = Math.round(fr.x * dpr);
     const by = Math.round(fr.y * dpr);
     const bw = Math.ceil(fr.w * dpr);
@@ -463,11 +443,11 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     g.fillStyle = theme.boardBg;
     g.fill();
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const socket = sprites.tile(HUE_EMPTY, 0, boardPx);
+    const empty = sprites.tile(HUE_EMPTY, boardPx);
     for (let r = 0; r < BOARD_SIZE; r++) {
-      for (let c = 0; c < BOARD_SIZE; c++) g.drawImage(socket, BL.cellX + c * boardPx, BL.cellY + r * boardPx);
+      for (let c = 0; c < BOARD_SIZE; c++) g.drawImage(empty, BL.cellX + c * boardPx, BL.cellY + r * boardPx);
     }
-    staticCode.fill(C_SOCKET);
+    staticCode.fill(C_EMPTY);
 
     // Tray layer: the tray rect, empty; slots are patched in by syncStatic().
     const t = layout.tray;
@@ -488,16 +468,64 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     grid.markAll();
   }
 
-  /** Board code wanted in the static layer for cell i at time t. */
-  function wantedCell(i, s, t, rm) {
-    if (fxType[i] !== FX_NONE) return C_SOCKET;
-    const hue = s.board.cells[i];
-    if (hue) {
-      if (previewClears && lineMask[i]) return C_SOCKET; // lifted and glowing: drawn on top
-      return hue + (s.board.stars[i] ? C_STARBIT : 0);
+  /** Neighbour bits of every cell of a piece (which sides touch another of its cells). Cached. */
+  function pieceNbs(piece) {
+    let nbs = pieceNbCache.get(piece);
+    if (nbs) return nbs;
+    const cells = piece.cells;
+    nbs = new Uint8Array(cells.length);
+    for (let i = 0; i < cells.length; i++) {
+      for (let j = 0; j < cells.length; j++) {
+        const dr = cells[j][0] - cells[i][0];
+        const dc = cells[j][1] - cells[i][1];
+        if (dc === 0 && dr === -1) nbs[i] |= NB_N;
+        else if (dc === 0 && dr === 1) nbs[i] |= NB_S;
+        else if (dr === 0 && dc === 1) nbs[i] |= NB_E;
+        else if (dr === 0 && dc === -1) nbs[i] |= NB_W;
+      }
     }
-    if (s.status === 'over' && goCellK(i, t, rm) >= 1) return C_DIM;
-    return C_SOCKET;
+    pieceNbCache.set(piece, nbs);
+    return nbs;
+  }
+
+  /**
+   * Fill `vis`, `cellNb` and `cellTouch` for time t. A clearing tile stays part of the picture
+   * until its own pop starts; after that it is drawn alone and its neighbours close up.
+   */
+  function computeCells(s, t, rm) {
+    const cells = s.board.cells;
+    const over = s.status === 'over';
+    for (let i = 0; i < N_CELLS; i++) {
+      let v = cells[i];
+      if (fxType[i] === FX_CLEAR) v = rm || t - fxT0[i] < fxDelay[i] ? fxHue[i] : 0;
+      else if (!v && over && fxType[i] === FX_NONE && goCellK(i, t, rm) >= 1) v = HUE_DIM;
+      vis[i] = v;
+    }
+    for (let i = 0; i < N_CELLS; i++) {
+      const v = vis[i];
+      let nb = 0;
+      let touch = 0;
+      if (v) {
+        const c = i % BOARD_SIZE;
+        const n = i >= BOARD_SIZE ? vis[i - BOARD_SIZE] : 0;
+        const so = i < N_CELLS - BOARD_SIZE ? vis[i + BOARD_SIZE] : 0;
+        const w = c > 0 ? vis[i - 1] : 0;
+        const e = c < BOARD_SIZE - 1 ? vis[i + 1] : 0;
+        touch = (n ? NB_N : 0) | (e ? NB_E : 0) | (so ? NB_S : 0) | (w ? NB_W : 0);
+        nb = (n === v ? NB_N : 0) | (e === v ? NB_E : 0) | (so === v ? NB_S : 0) | (w === v ? NB_W : 0);
+      }
+      cellNb[i] = nb;
+      cellTouch[i] = touch;
+    }
+  }
+
+  /**
+   * Code wanted in the static layer for cell i: C_EMPTY, or hue | slab bits << 4 | touch bits << 8.
+   * Cells with an effect running, and tiles lifted by the would-clear preview, are drawn on top.
+   */
+  function wantedCell(i) {
+    if (!vis[i] || fxType[i] !== FX_NONE || (previewClears && lineMask[i] && vis[i] !== HUE_DIM)) return C_EMPTY;
+    return vis[i] | (cellNb[i] << 4) | (cellTouch[i] << 8);
   }
 
   function patchCell(i, code) {
@@ -506,21 +534,14 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     const x = BL.cellX + c * boardPx;
     const y = BL.cellY + r * boardPx;
     const g = bctx;
-    g.fillStyle = theme.boardBg;
-    g.fillRect(x, y, boardPx, boardPx);
-    g.drawImage(sprites.tile(HUE_EMPTY, 0, boardPx), x, y);
-    if (code === C_DIM) g.drawImage(sprites.tile(HUE_DIM, 0, boardPx), x, y);
-    else if (code !== C_SOCKET) g.drawImage(sprites.tile(code & 15, code & C_STARBIT ? 1 : 0, boardPx), x, y);
+    g.drawImage(sprites.tile(HUE_EMPTY, boardPx), x, y);
+    if (code !== C_EMPTY) g.drawImage(sprites.tile(code & 15, boardPx, (code >> 4) & 15, code >> 8), x, y);
     staticCode[i] = code;
-    grid.mark(BL.x + x + Math.round(bOx * dpr), BL.y + y + Math.round(bOy * dpr), boardPx, boardPx);
+    grid.mark(BL.x + x, BL.y + y + Math.round(bOy * dpr), boardPx, boardPx);
   }
 
-  function slotIsDynamic(i, s) {
-    if (drag.on && drag.trayIndex === i) return true;
-    if (slotFx[i].kind !== S_NONE) return true;
-    if (hint && hint.trayIndex === i) return true;
-    if (swapMode && s && s.status === 'playing') return true;
-    return false;
+  function slotIsDynamic(i) {
+    return (drag.on && drag.trayIndex === i) || slotFx[i].kind !== S_NONE;
   }
 
   function patchSlot(i, piece, dim, code) {
@@ -533,7 +554,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     if (piece) {
       const o = pieceOriginInSlot(layout, i, piece, o2);
       g.setTransform(dpr, 0, 0, dpr, -TL.x, -TL.y);
-      drawPieceOn(g, piece, o.x, o.y, o.cell, dim ? 0.85 : 1, 1, dim ? HUE_DIM : 0, 0);
+      drawPieceOn(g, piece, o.x, o.y, o.cell, dim ? 0.85 : 1, 1, dim ? HUE_DIM : 0);
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
     slotCode[i] = code;
@@ -543,18 +564,19 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   function syncStatic(s, t, rm) {
     if (!layersOk) buildLayers();
     if (s && s.board && s.board.cells) {
+      computeCells(s, t, rm);
       for (let i = 0; i < N_CELLS; i++) {
-        const code = wantedCell(i, s, t, rm);
+        const code = wantedCell(i);
         if (code !== staticCode[i]) patchCell(i, code);
       }
     } else {
-      for (let i = 0; i < N_CELLS; i++) if (staticCode[i] !== C_SOCKET) patchCell(i, C_SOCKET);
+      for (let i = 0; i < N_CELLS; i++) if (staticCode[i] !== C_EMPTY) patchCell(i, C_EMPTY);
     }
     const tray = s && s.tray;
     for (let i = 0; i < TRAY_SIZE; i++) {
       const piece = tray ? tray[i] : null;
       let code = -1;
-      if (piece && !slotIsDynamic(i, s)) code = piece.uid * 2 + (fits[i] ? 0 : 1);
+      if (piece && !slotIsDynamic(i)) code = piece.uid * 2 + (fits[i] ? 0 : 1);
       if (code !== slotCode[i]) patchSlot(i, code >= 0 ? piece : null, code >= 0 && !fits[i], code);
     }
   }
@@ -571,8 +593,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   function clearTimers() {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = 0;
-    if (decorTimer) clearTimeout(decorTimer);
-    decorTimer = 0;
   }
 
   function schedule() {
@@ -582,20 +602,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   }
 
   function wake() {
-    schedule();
-  }
-
-  function scheduleDecor(t) {
-    if (!running || destroyed || raf || decorTimer || isHidden()) return;
-    if (idleTimer) {
-      clearTimeout(idleTimer);
-      idleTimer = 0;
-    }
-    const wait = Math.max(0, DECOR_MS - (now() - t) - 4);
-    decorTimer = setTimeout(onDecor, wait);
-  }
-  function onDecor() {
-    decorTimer = 0;
     schedule();
   }
 
@@ -615,7 +621,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   let seenBoard = null;
   let seenTray = null;
   let seenStatus = null;
-  let seenStuck = null;
   /** Notices a different game or changed board/tray. Returns true when a redraw is needed. */
   function checkState(s) {
     let changed = false;
@@ -630,11 +635,10 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       lastSeed = s.seed;
       lastMode = s.mode;
       lastTurn = s.turn;
-      if (s.board !== seenBoard || s.tray !== seenTray || s.status !== seenStatus || s.stuck !== seenStuck) {
+      if (s.board !== seenBoard || s.tray !== seenTray || s.status !== seenStatus) {
         seenBoard = s.board;
         seenTray = s.tray;
         seenStatus = s.status;
-        seenStuck = s.stuck;
         changed = true;
       }
     }
@@ -664,32 +668,28 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     update(t, dt, s, rm);
     if (hasSize && !contextLost) render(t, s, rm);
     lastT = t;
-    const mode = animMode(t, s, rm);
+    const moving = isMoving(t, rm);
     governFrame(t, wasContinuous);
-    wasContinuous = want || mode === 2;
+    wasContinuous = want || moving;
     if (!wasContinuous) gov.last = 0;
-    if (gov.pending && mode === 0 && !drag.on) {
+    if (gov.pending && !moving && !drag.on) {
       // Idle and nothing held: the resolution change (a full repaint) cannot interrupt anything.
       gov.pending = false;
       gov.steppedDown = true;
       dprCap = GOVERNED_DPR;
       resize();
     }
-    if (want || mode === 2) schedule();
-    else if (mode === 1) scheduleDecor(t);
+    if (want || moving) schedule();
     else {
       lastFrame = 0;
       armIdle();
     }
   }
 
-  /** 2: something moves every frame; 1: only looping decorations; 0: nothing — sleep. */
-  function animMode(t, s, rm) {
-    if (t < activeUntil || particles.count > 0) return 2;
-    if (drag.on && (t - pick.t0 < PICKUP_MS || (previewClears && !rm))) return 2;
-    if (rm) return 0;
-    if (hint || (swapMode && s && s.status === 'playing') || (s && s.stuck && s.status === 'playing')) return 1;
-    return 0;
+  /** Does something move in the next frame? When nothing does, the loop sleeps. */
+  function isMoving(t, rm) {
+    if (t < activeUntil || particles.count > 0) return true;
+    return drag.on && (t - pick.t0 < PICKUP_MS || (previewClears && !rm));
   }
 
   // ---- update: every state transition of the animations lives here --------------------------------
@@ -724,7 +724,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     for (let i = 0; i < texts.length; i++) {
       if (texts[i].on && t >= texts[i].end) texts[i].on = false;
     }
-    updateFlyers(t);
     // Slot animations apply only while the state still holds the piece they were made for.
     const tray = s && s.tray;
     for (let i = 0; i < TRAY_SIZE; i++) {
@@ -735,10 +734,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
         sf.kind = S_NONE;
         continue;
       }
-      const el = t - sf.t0;
-      if (sf.kind === S_SWAP) {
-        if (el >= (sf.rm ? 160 : SWAP_OUT + SWAP_IN)) sf.kind = S_NONE;
-      } else if (el >= sf.dur) sf.kind = S_NONE;
+      if (t - sf.t0 >= sf.dur) sf.kind = S_NONE;
     }
     if (pendingBurst.on && t >= pendingBurst.t) {
       pendingBurst.on = false;
@@ -746,22 +742,15 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     }
     updateFits(s);
     updatePreview(s);
-    // Board offsets: stuck shake (sideways) and multi-line thump (down then back).
-    let ox = 0;
+    // Board offset: multi-line thump (down then back).
     let oy = 0;
     if (!rm) {
-      const st = t - fx.shakeT0;
-      if (st >= 0 && st < SHAKE_MS) {
-        const k = st / SHAKE_MS;
-        ox = Math.sin(k * Math.PI * 7) * (1 - k) * cell * 0.13;
-      }
       const tt = t - fx.thumpT0;
       if (tt >= 0 && tt < THUMP_MS) {
         const k = tt / THUMP_MS;
         oy = Math.sin(k * Math.PI * 2.5) * Math.exp(-k * 4) * cell * fx.thumpAmp;
       }
     }
-    bOx = Math.round(ox * dpr) / dpr;
     bOy = Math.round(oy * dpr) / dpr;
   }
 
@@ -839,7 +828,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     }
     const W = canvas.width;
     const H = canvas.height;
-    const boX = Math.round(bOx * dpr);
     const boY = Math.round(bOy * dpr);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -850,7 +838,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       dbg.pxDrawn += W * H;
       dbg.rects = 1;
       ctx.clearRect(0, 0, W, H);
-      if (boardLayer) ctx.drawImage(boardLayer, BL.x + boX, BL.y + boY);
+      if (boardLayer) ctx.drawImage(boardLayer, BL.x, BL.y + boY);
       if (trayLayer) ctx.drawImage(trayLayer, TL.x, TL.y);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = true;
@@ -861,7 +849,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       const { rx, ry, rw, rh } = grid;
       for (let i = 0; i < n; i++) {
         ctx.clearRect(rx[i], ry[i], rw[i], rh[i]);
-        copyLayer(boardLayer, BL.x + boX, BL.y + boY, BL.w, BL.h, rx[i], ry[i], rw[i], rh[i]);
+        copyLayer(boardLayer, BL.x, BL.y + boY, BL.w, BL.h, rx[i], ry[i], rw[i], rh[i]);
         copyLayer(trayLayer, TL.x, TL.y, TL.w, TL.h, rx[i], ry[i], rw[i], rh[i]);
       }
       // One pass per rectangle, each clipped to that single rectangle. A single clip made of the
@@ -951,22 +939,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     ctx.fill();
   }
 
-  /** Stroked round rect; measured as four edge strips so the inside is not repainted. */
-  function strokeRR(x, y, w, h, r, lw) {
-    if (measuring) {
-      const e = lw / 2 + 1;
-      const band = Math.max(r, lw) + e;
-      mark(x - e, y - e, w + e * 2, band);
-      mark(x - e, y + h - band + e, w + e * 2, band);
-      mark(x - e, y - e, band, h + e * 2);
-      mark(x + w - band + e, y - e, band, h + e * 2);
-      return;
-    }
-    if (culled(x - lw, y - lw, w + lw * 2, h + lw * 2)) return;
-    roundRectPath(ctx, x, y, w, h, r);
-    ctx.stroke();
-  }
-
   function spritePxFor(cell) {
     const tc = layout.tray.slots[0].cell;
     return cell * 2 < layout.board.cell + tc ? trayPx : boardPx;
@@ -976,7 +948,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
    * Draw a piece with its bounding-box top-left at (x, y) and pitch `cell`, on any context.
    * `scale` is applied about the piece centre.
    */
-  function drawPieceOn(g, piece, x, y, cell, alpha, scale, hueOverride, flash) {
+  function drawPieceOn(g, piece, x, y, cell, alpha, scale, hueOverride) {
     if (!piece || alpha <= 0) return;
     const px = spritePxFor(cell);
     const hue = hueOverride || piece.hue;
@@ -991,43 +963,37 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       return;
     }
     g.globalAlpha = alpha;
-    const white = flash > 0 ? sprites.tile(HUE_WHITE, 0, px) : null;
     // Every square's edges land on device pixels and a neighbour starts exactly where this one
     // ends, so a shape never shows a hairline between its squares, whatever its size or position.
     const ox = cx + (x - cx) * scale;
     const oy = cy + (y - cy) * scale;
+    const nbs = pieceNbs(piece);
     for (let i = 0; i < cells.length; i++) {
       const tx = Math.round((ox + cells[i][1] * sc) * dpr) / dpr;
       const ty = Math.round((oy + cells[i][0] * sc) * dpr) / dpr;
       const tw = Math.round((ox + (cells[i][1] + 1) * sc) * dpr) / dpr - tx;
       const th = Math.round((oy + (cells[i][0] + 1) * sc) * dpr) / dpr - ty;
       if (g === ctx && culled(tx, ty, tw, th)) continue;
-      g.drawImage(sprites.tile(hue, i === piece.star ? 1 : 0, px), tx, ty, tw, th);
-      if (white) {
-        g.globalAlpha = alpha * flash;
-        g.drawImage(white, tx, ty, tw, th);
-        g.globalAlpha = alpha;
-      }
+      g.drawImage(sprites.tile(hue, px, nbs[i]), tx, ty, tw, th);
     }
     g.globalAlpha = 1;
   }
-  function drawPiece(piece, x, y, cell, alpha, scale, hueOverride, flash) {
-    drawPieceOn(ctx, piece, x, y, cell, alpha, scale, hueOverride, flash);
+  function drawPiece(piece, x, y, cell, alpha, scale, hueOverride) {
+    drawPieceOn(ctx, piece, x, y, cell, alpha, scale, hueOverride);
   }
 
   // ---- dynamic scene --------------------------------------------------------------------------------
   function drawDynamic(t, s, rm) {
-    if (measuring && (bOx || bOy)) {
+    if (measuring && bOy) {
       // The whole board layer moves.
-      mark(fr.x + bOx, fr.y + bOy, fr.w, fr.h + fr.lip);
+      mark(fr.x, fr.y + bOy, fr.w, fr.h + fr.lip);
     }
     drawBoard(t, s, rm);
-    drawTray(t, s, rm);
+    drawTray(t, s);
     drawRing(t);
     drawDrag(t, rm);
     if (measuring) particles.mark(grid, dpr);
     else if (particles.count) particles.draw(ctx, dpr, palette, clipX0, clipY0, clipX1, clipY1);
-    drawFlyers(t);
     drawTexts(t);
     if (!measuring) ctx.globalAlpha = 1;
   }
@@ -1042,21 +1008,11 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   function drawBoard(t, s, rm) {
     const b = layout.board;
     const cell = b.cell;
-    const bx = b.x + bOx;
+    const bx = b.x;
     const by = b.y + bOy;
 
-    // Stuck: the frame breathes in the danger colour.
-    if (s && s.stuck && s.status === 'playing') {
-      const a = rm ? 0.7 : 0.45 + 0.35 * Math.sin(t / 260);
-      ctx.globalAlpha = a;
-      ctx.lineWidth = Math.max(2, cell * 0.07);
-      ctx.strokeStyle = theme.danger;
-      strokeRR(fr.x + bOx, fr.y + bOy, fr.w, fr.h, fr.r, ctx.lineWidth);
-      ctx.globalAlpha = 1;
-    }
     if (s && s.board && s.board.cells) {
       const cells = s.board.cells;
-      const stars = s.board.stars;
       const pulse = rm ? 0.5 : 0.5 + 0.5 * Math.sin(t / 140);
 
       // Would-clear lines: a soft band behind their (lifted) tiles.
@@ -1073,7 +1029,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
 
       // Game-over fill: grey tiles rise row by row from the bottom (settled ones are static).
       if (s.status === 'over') {
-        const dim = sprites.tile(HUE_DIM, 0, boardPx);
+        const dim = sprites.tile(HUE_DIM, boardPx);
         for (let i = 0; i < N_CELLS; i++) {
           if (cells[i] || fxType[i] !== FX_NONE) continue;
           const k = goCellK(i, t, rm);
@@ -1093,29 +1049,29 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
         }
       }
 
-      // Ghost of the held piece: tinted socket with a coloured rim (reads on both themes).
+      // Ghost of the held piece: its tinted silhouette with a coloured rim (reads on both themes).
       if (preview) {
         const hue = drag.piece.hue;
         const color = theme.tiles[hue] || theme.accent;
         const pc = preview.cells;
         const lwPx = Math.max(2, cell * 0.075) * dpr;
-        const fill = sprites.outline(0, hue, color, boardPx, lwPx);
-        const rim = sprites.outline(1, hue, color, boardPx, lwPx);
         const fa = previewClears ? 0.45 + 0.15 * pulse : 0.3;
+        for (let i = 0; i < pc.length; i++) ghostGrid[pc[i][0] * BOARD_SIZE + pc[i][1]] = 1;
         for (let i = 0; i < pc.length; i++) {
+          const nb = ghostNb(pc[i][0], pc[i][1]);
           const x = bx + pc[i][1] * cell;
           const y = by + pc[i][0] * cell;
           ctx.globalAlpha = fa;
-          blit(fill, x, y, cell);
+          blit(sprites.outline(0, hue, color, boardPx, lwPx, nb), x, y, cell);
           ctx.globalAlpha = 0.95;
-          blit(rim, x, y, cell);
+          blit(sprites.outline(1, hue, color, boardPx, lwPx, nb), x, y, cell);
         }
+        for (let i = 0; i < pc.length; i++) ghostGrid[pc[i][0] * BOARD_SIZE + pc[i][1]] = 0;
         ctx.globalAlpha = 1;
       }
 
       // Would-clear lines: their tiles hop in a wave along the line and glow.
       if (previewClears) {
-        const white = sprites.tile(HUE_WHITE, 0, boardPx);
         for (let i = 0; i < N_CELLS; i++) {
           if (!lineMask[i] || !cells[i] || fxType[i] !== FX_NONE) continue;
           const r = (i / BOARD_SIZE) | 0;
@@ -1123,45 +1079,42 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
           const wave = rm ? 0.5 : 0.5 + 0.5 * Math.sin(t / 110 - (c + r) * 0.8);
           const x = bx + c * cell;
           const y = by + r * cell - (rm ? 0 : Math.round(cell * 0.07 * wave * dpr) / dpr);
-          blit(sprites.tile(cells[i], stars[i], boardPx), x, y, cell);
+          blit(sprites.tile(cells[i], boardPx, cellNb[i], cellTouch[i]), x, y, cell);
           ctx.globalAlpha = 0.22 + 0.28 * wave;
-          blit(white, x, y, cell);
+          blit(sprites.tile(HUE_WHITE, boardPx, 0, cellTouch[i]), x, y, cell);
           ctx.globalAlpha = 1;
         }
       }
 
-      // Hint: pulsing outline where the suggested piece goes.
-      if (hint && s.tray && s.tray[hint.trayIndex]) {
-        const piece = s.tray[hint.trayIndex];
-        const hp = rm ? 0.6 : 0.5 + 0.5 * Math.sin((t - hintT0) / 200);
-        ctx.globalAlpha = 0.16 + 0.14 * hp;
-        const ghost = sprites.tile(piece.hue, 0, boardPx);
-        for (let i = 0; i < piece.cells.length; i++) {
-          blit(ghost, bx + (hint.col + piece.cells[i][1]) * cell, by + (hint.row + piece.cells[i][0]) * cell, cell);
-        }
-        ctx.globalAlpha = 0.55 + 0.45 * hp;
-        const rim = sprites.outline(2, 10, theme.accent, boardPx, Math.max(2, cell * 0.07) * dpr);
-        for (let i = 0; i < piece.cells.length; i++) {
-          blit(rim, bx + (hint.col + piece.cells[i][1]) * cell, by + (hint.row + piece.cells[i][0]) * cell, cell);
-        }
-        ctx.globalAlpha = 1;
-      }
     }
 
     drawCellFx(t, rm, bx, by);
     drawBands(t, rm, bx, by);
   }
 
+  /** All eight neighbour bits of ghost cell (r, c), read from `ghostGrid`. */
+  function ghostNb(r, c) {
+    return ghostBit(r - 1, c, NB_N) | ghostBit(r, c + 1, NB_E) | ghostBit(r + 1, c, NB_S) | ghostBit(r, c - 1, NB_W)
+      | ghostBit(r - 1, c + 1, NB_NE) | ghostBit(r + 1, c + 1, NB_SE) | ghostBit(r + 1, c - 1, NB_SW) | ghostBit(r - 1, c - 1, NB_NW);
+  }
+  function ghostBit(r, c, bit) {
+    return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && ghostGrid[r * BOARD_SIZE + c] ? bit : 0;
+  }
+
   function drawCellFx(t, rm, bx, by) {
     const cell = layout.board.cell;
-    const white = sprites.tile(HUE_WHITE, 0, boardPx);
     for (let i = 0; i < N_CELLS; i++) {
       const type = fxType[i];
       if (type === FX_NONE) continue;
       const r = (i / BOARD_SIZE) | 0;
       const c = i - r * BOARD_SIZE;
       const el = Math.max(0, t - fxT0[i]);
-      const sprite = sprites.tile(fxHue[i], fxStar[i], boardPx);
+      // Joined to its neighbours while it settles or waits to pop; alone once it pops.
+      const joined = type === FX_PLACE || rm || el < fxDelay[i];
+      const nb = joined ? cellNb[i] : 0;
+      const touch = joined ? cellTouch[i] : 0;
+      const sprite = sprites.tile(fxHue[i], boardPx, nb, touch);
+      const white = sprites.tile(HUE_WHITE, boardPx, 0, touch);
       let x = bx + c * cell;
       let y = by + r * cell;
       if (!rm && el < SLIDE_MS && (fxDx[i] || fxDy[i])) {
@@ -1247,10 +1200,10 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
   }
 
   /**
-   * Where slot i's piece is drawn right now (deal / swap-in / return / hint / swap-mode effects
-   * included). Writes `sv`; sv.hide when nothing is drawn for it.
+   * Where slot i's piece is drawn right now (deal / return effects included). Writes `sv`;
+   * sv.hide when nothing is drawn for it.
    */
-  function slotVisual(i, piece, t, rm, s) {
+  function slotVisual(i, piece, t) {
     const slot = layout.tray.slots[i];
     const sf = slotFx[i];
     const o = pieceOriginInSlot(layout, i, piece, o1);
@@ -1259,10 +1212,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     sv.cell = o.cell;
     sv.alpha = 1;
     sv.scale = 1;
-    sv.flash = 0;
     sv.hide = false;
-    if (hint && hint.trayIndex === i && !rm) sv.scale = 1 + 0.05 * (0.5 + 0.5 * Math.sin((t - hintT0) / 200));
-    if (swapMode && s && s.status === 'playing' && !rm) sv.scale *= 1 + 0.04 * Math.sin(t / 160 + i * 2);
     if (sf.kind === S_DEAL) {
       const el = t - sf.t0;
       if (el < 0) {
@@ -1274,17 +1224,8 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       else {
         const e = easeOutBack(k, 1.8);
         sv.y += (1 - e) * Math.min(slot.height * 0.3, layout.board.cell * 1.2);
-        sv.scale *= 0.6 + 0.4 * e;
+        sv.scale = 0.6 + 0.4 * e;
         sv.alpha = clamp01(k * 5);
-      }
-    } else if (sf.kind === S_SWAP) {
-      const el = t - sf.t0;
-      if (sf.rm) sv.alpha = clamp01(el / 160);
-      else if (el < SWAP_OUT) sv.hide = true;
-      else {
-        const k = clamp01((el - SWAP_OUT) / SWAP_IN);
-        sv.scale *= easeOutBack(k, 2.6);
-        sv.flash = 0.6 * (1 - k);
       }
     } else if (sf.kind === S_RETURN) {
       const k = clamp01((t - sf.t0) / sf.dur);
@@ -1296,67 +1237,21 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     return sv;
   }
 
-  function drawTray(t, s, rm) {
+  function drawTray(t, s) {
     const tray = s && s.tray;
     if (!tray) return;
-    const slots = layout.tray.slots;
     for (let i = 0; i < TRAY_SIZE; i++) {
       const piece = tray[i];
-      if (!piece || !slotIsDynamic(i, s)) continue;
+      if (!piece || !slotIsDynamic(i)) continue;
       if (drag.on && drag.trayIndex === i) continue;
-      const slot = slots[i];
       const sf = slotFx[i];
       const dim = !fits[i] ? HUE_DIM : 0;
-      const o = pieceOriginInSlot(layout, i, piece, o2);
-      const cell = o.cell;
-
-      // Hint glow and swap-mode invitation sit behind the piece.
-      if (hint && hint.trayIndex === i) {
-        const hp = rm ? 0.6 : 0.5 + 0.5 * Math.sin((t - hintT0) / 200);
-        const pad = cell * 0.45;
-        ctx.globalAlpha = 0.18 + 0.2 * hp;
-        ctx.fillStyle = theme.accent;
-        fillRR(o.x - pad, o.y - pad, piece.cols * cell + pad * 2, piece.rows * cell + pad * 2, cell * 0.7);
-        ctx.globalAlpha = 1;
-      }
-      if (swapMode && s.status === 'playing') {
-        const sp = rm ? 0.7 : 0.5 + 0.5 * Math.sin(t / 220 + i * 1.3);
-        const inset = Math.min(slot.width, slot.height) * 0.06;
-        // Every piece shares one centre line, so rings around it match across slots.
-        const pieceMid = o.y + (piece.rows * cell) / 2;
-        const sh = Math.min(slot.height - inset, 2 * (pieceMid - slot.y - inset) + inset);
-        ctx.globalAlpha = 0.45 + 0.4 * sp;
-        ctx.strokeStyle = theme.accent;
-        ctx.lineWidth = Math.max(2, cell * 0.14);
-        if (!measuring) {
-          DASH[0] = cell * 0.5;
-          DASH[1] = cell * 0.35;
-          ctx.setLineDash(DASH);
-          ctx.lineDashOffset = rm ? 0 : -t / 40;
-        }
-        strokeRR(slot.x + inset, slot.y + inset, slot.width - inset * 2, sh - inset, cell * 0.9, ctx.lineWidth);
-        if (!measuring) ctx.setLineDash(NO_DASH);
-        ctx.globalAlpha = 1;
-      }
-
-      if (sf.kind === S_SWAP) {
-        // Old piece puffs up and vanishes.
-        const el = t - sf.t0;
-        const oo = pieceOriginInSlot(layout, i, sf.oldPiece, o1);
-        if (sf.rm) {
-          const k = clamp01(el / 160);
-          if (k < 1) drawPiece(sf.oldPiece, oo.x, oo.y, oo.cell, 1 - k, 1, 0, 0);
-        } else if (el < SWAP_OUT) {
-          const k = el / SWAP_OUT;
-          drawPiece(sf.oldPiece, oo.x, oo.y, oo.cell, 1 - k, 1 + 0.35 * easeOutCubic(k), 0, 0.6 * k);
-        }
-      }
-      const v = slotVisual(i, piece, t, rm, s);
+      const v = slotVisual(i, piece, t);
       if (v.hide || v.scale <= 0.01) continue;
       if (sf.kind === S_RETURN && sf.shadow) {
         drawShadow(sf.shadow, v.x, v.y, v.cell, 1 - clamp01((t - sf.t0) / sf.dur));
       }
-      drawPiece(piece, v.x, v.y, v.cell, v.alpha * (dim ? 0.85 : 1), v.scale, dim, v.flash);
+      drawPiece(piece, v.x, v.y, v.cell, v.alpha * (dim ? 0.85 : 1), v.scale, dim);
     }
   }
 
@@ -1402,116 +1297,11 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       lastDrag.cell = cell;
     }
     if (!dragShadow || dragShadowUid !== drag.piece.uid) {
-      dragShadow = sprites.pieceShadow(drag.piece, boardPx, boardPx * 0.18);
+      dragShadow = sprites.pieceShadow(drag.piece, pieceNbs(drag.piece), boardPx, boardPx * 0.18);
       dragShadowUid = drag.piece.uid;
     }
     drawShadow(dragShadow, x, y, cell, drag.source === 'keyboard' ? 0.5 * k : k);
-    drawPiece(drag.piece, x, y, cell, 1, pop, 0, 0);
-  }
-
-  // ---- stars --------------------------------------------------------------------------------------
-  function resolveStarTarget() {
-    const cell = layout.board.cell;
-    if (starTarget) {
-      const inside = starTarget.x >= 0 && starTarget.y >= 0 && starTarget.x <= layout.width && starTarget.y <= layout.height;
-      if (inside) {
-        flyTarget.x = starTarget.x;
-        flyTarget.y = starTarget.y;
-        flyTarget.inside = true;
-        return flyTarget;
-      }
-      // Counter outside the canvas (HUD above it): fly to the edge right under it and fade there.
-      flyTarget.x = Math.max(cell * 0.5, Math.min(layout.width - cell * 0.5, starTarget.x));
-      flyTarget.y = Math.max(cell * 0.45, Math.min(layout.height - cell * 0.5, starTarget.y));
-      flyTarget.inside = false;
-      return flyTarget;
-    }
-    const b = layout.board;
-    flyTarget.x = b.x + b.size - b.cell * 0.5;
-    flyTarget.y = b.y - b.cell * 0.2;
-    flyTarget.inside = true;
-    return flyTarget;
-  }
-
-  /** Position of flyer f at progress k (0..1) → f.x, f.y. */
-  function flyerPos(f, k, target) {
-    const cell = layout.board.cell;
-    const e = easeInCubic(k) * 0.6 + easeOutCubic(k) * 0.4;
-    const cx = lerp(f.sx, target.x, 0.25) - cell * 0.8;
-    const cy = Math.max(cell * 0.3, Math.min(f.sy, target.y) - cell * 2.2);
-    const u = 1 - e;
-    f.x = u * u * f.sx + 2 * u * e * cx + e * e * target.x;
-    f.y = u * u * f.sy + 2 * u * e * cy + e * e * target.y;
-  }
-
-  function updateFlyers(t) {
-    const target = resolveStarTarget();
-    const cell = layout.board.cell;
-    for (let i = 0; i < flyers.length; i++) {
-      const f = flyers[i];
-      if (!f.on) continue;
-      const el = t - f.t0;
-      if (el < 0) continue;
-      if (f.rm) {
-        if (el >= f.dur) f.on = false;
-        continue;
-      }
-      if (el >= f.dur + STAR_LAND) {
-        f.on = false;
-        continue;
-      }
-      const k = Math.min(1, el / f.dur);
-      // Sparkle trail by elapsed time, so it is the same at 60, 90 or 120 Hz.
-      while (f.nextSpark <= Math.min(t, f.t0 + f.dur)) {
-        const sk = clamp01((f.nextSpark - f.t0) / f.dur);
-        flyerPos(f, sk, target);
-        particles.spawn(f.x, f.y, (Math.random() - 0.5) * cell, (Math.random() - 0.5) * cell, 0, 300, cell * 0.16, P_SPARKLE, C_STAR);
-        f.nextSpark += STAR_SPARK_MS;
-      }
-      flyerPos(f, k, target);
-      if (k >= 1 && !f.landed) {
-        f.landed = true;
-        for (let j = 0; j < 8; j++) {
-          const a = (j / 8) * Math.PI * 2;
-          particles.spawn(target.x, target.y, Math.cos(a) * cell * 3.5, Math.sin(a) * cell * 3.5, 0, 340, cell * 0.22, P_SPARKLE, C_STAR);
-        }
-      }
-    }
-  }
-
-  function drawFlyers(t) {
-    const target = flyTarget;
-    const cell = layout.board.cell;
-    const spr = sprites.star(Math.round(cell * dpr));
-    for (let i = 0; i < flyers.length; i++) {
-      const f = flyers[i];
-      if (!f.on) continue;
-      const el = t - f.t0;
-      if (el < 0) continue;
-      if (f.rm) {
-        const k = clamp01(el / f.dur);
-        ctx.globalAlpha = 1 - k;
-        const sz = cell * 0.8;
-        blitWH(spr, f.sx - sz / 2, f.sy - sz / 2 - k * cell * 0.4, sz, sz);
-        ctx.globalAlpha = 1;
-        continue;
-      }
-      if (el >= f.dur) {
-        // Landed: a small pop in the counter (or a fade at the canvas edge when it is outside).
-        const q = clamp01((el - f.dur) / STAR_LAND);
-        const sz = cell * 0.62 * (q < 0.35 ? 1 + 0.5 * easeOutCubic(q / 0.35) : 1.5 * (1 - easeInCubic((q - 0.35) / 0.65)));
-        if (sz <= 0.5) continue;
-        ctx.globalAlpha = target.inside ? 1 : 0.6 * (1 - q);
-        blitXf(spr, target.x, target.y, sz, sz, 0);
-        ctx.globalAlpha = 1;
-        continue;
-      }
-      const k = el / f.dur;
-      const sz = cell * (0.75 + 0.55 * Math.sin(Math.min(1, k * 1.2) * Math.PI)) * (k > 0.8 ? 1 - ((k - 0.8) / 0.2) * 0.38 : 1);
-      if (!target.inside && k > 0.75) ctx.globalAlpha = 1 - (k - 0.75) / 0.25;
-      blitXf(spr, f.x, f.y, sz, sz, k * Math.PI * 1.5);
-      ctx.globalAlpha = 1;
-    }
+    drawPiece(drag.piece, x, y, cell, 1, pop, 0);
   }
 
   function drawTexts(t) {
@@ -1712,7 +1502,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       if (rm) continue;
       fxType[i] = FX_PLACE;
       fxHue[i] = piece.hue;
-      fxStar[i] = k === piece.star ? 1 : 0;
       fxT0[i] = t;
       fxDelay[i] = 0;
       fxDx[i] = dx;
@@ -1753,7 +1542,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       }
       fxType[i] = FX_CLEAR;
       fxHue[i] = cl.hue;
-      fxStar[i] = cl.star ? 1 : 0;
       fxDelay[i] = delay;
       fxSpawned[i] = rm ? 1 : 0;
     }
@@ -1780,43 +1568,10 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       }
     }
     if (combo >= 2) {
-      // `combo` is the real streak; points use it capped at COMBO_CAP, so the banner shows the
-      // multiplier that applies, with a "max" flourish once it is reached.
-      const atCap = combo >= COMBO_CAP;
-      const label = atCap ? `Max combo ×${COMBO_CAP}!` : `Combo ×${combo}`;
       const comboY = batchAllClear ? b.y + b.size * 0.48 + b.size * 0.17 : hasPraise ? cy + b.size * 0.17 : cy;
       const delay = rm ? 0 : batchAllClear ? ALLCLEAR_DELAY + 80 : 120;
-      addText(T_BANNER, label, cx, comboY, b.size * (atCap ? 0.1 : 0.09), atCap ? theme.star : theme.accent, delay,
+      addText(T_BANNER, `Combo ×${combo}`, cx, comboY, b.size * 0.09, theme.accent, delay,
         batchAllClear ? ALLCLEAR_MS - 80 : BANNER_MS, rm);
-    }
-  }
-
-  function onStars(ev, t, rm) {
-    const cells = ev.cells || [];
-    const b = layout.board;
-    let n = 0;
-    for (let k = 0; k < cells.length; k++) {
-      const r = cells[k][0];
-      const c = cells[k][1];
-      const i = r * BOARD_SIZE + c;
-      const popAt = i >= 0 && i < N_CELLS && fxType[i] === FX_CLEAR ? fxT0[i] + fxDelay[i] : t;
-      for (let j = 0; j < flyers.length; j++) {
-        const f = flyers[j];
-        if (f.on) continue;
-        f.on = true;
-        f.sx = b.x + (c + 0.5) * b.cell;
-        f.sy = b.y + (r + 0.5) * b.cell;
-        f.x = f.sx;
-        f.y = f.sy;
-        f.rm = rm;
-        f.t0 = rm ? t : popAt + 30 + n * 60;
-        f.dur = rm ? 320 : STAR_FLY;
-        f.nextSpark = f.t0;
-        f.landed = false;
-        extend(f.t0 + f.dur + STAR_LAND + 20);
-        n++;
-        break;
-      }
     }
   }
 
@@ -1842,7 +1597,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     for (let j = 0; j < 90; j++) {
       const a = (j / 90) * Math.PI * 2 + Math.random() * 0.2;
       const sp = b.cell * (5 + Math.random() * 9);
-      particles.spawn(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, b.cell * 10, 700 + Math.random() * 400, b.cell * (0.16 + Math.random() * 0.16), j % 4 === 0 ? P_SPARKLE : P_CHUNK, j % 4 === 0 ? C_STAR : 1 + (j % 7));
+      particles.spawn(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, b.cell * 10, 700 + Math.random() * 400, b.cell * (0.16 + Math.random() * 0.16), j % 4 === 0 ? P_SPARKLE : P_CHUNK, j % 4 === 0 ? C_GOLD : 1 + (j % 7));
     }
   }
 
@@ -1911,32 +1666,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     }
   }
 
-  function onSwap(ev, t, rm) {
-    const i = ev.trayIndex;
-    const sf = slotFx[i];
-    if (!sf || !ev.newPiece) return;
-    sf.kind = S_SWAP;
-    sf.piece = ev.newPiece;
-    sf.oldPiece = ev.oldPiece || ev.newPiece;
-    sf.t0 = t;
-    sf.rm = rm;
-    extend(t + SWAP_OUT + SWAP_IN + 20);
-    if (rm) return;
-    const o = pieceOriginInSlot(layout, i, sf.oldPiece, o1);
-    const cx = o.x + (sf.oldPiece.cols * o.cell) / 2;
-    const cy = o.y + (sf.oldPiece.rows * o.cell) / 2;
-    const cell = layout.board.cell;
-    for (let j = 0; j < 14; j++) {
-      const a = (j / 14) * Math.PI * 2;
-      const sp = cell * (2 + Math.random() * 2.5);
-      particles.spawn(cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, -cell * 2, 420 + Math.random() * 200, cell * (0.3 + Math.random() * 0.25), P_PUFF, C_PUFF);
-    }
-    for (let j = 0; j < 6; j++) {
-      const a = Math.random() * Math.PI * 2;
-      particles.spawn(cx, cy, Math.cos(a) * cell * 4, Math.sin(a) * cell * 4, 0, 400, cell * 0.28, P_SPARKLE, C_ACCENT);
-    }
-  }
-
   function handleEvents(events) {
     if (!Array.isArray(events) || !events.length) return;
     const t = now();
@@ -1953,17 +1682,9 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
         switch (ev.type) {
           case 'placed': onPlaced(ev, t, rm); break;
           case 'cleared': hadClear = true; onCleared(ev, t, rm); break;
-          case 'stars': onStars(ev, t, rm); break;
           case 'allClear': onAllClear(ev, t, rm); break;
           case 'score': onScore(ev, t, rm, hadClear); break;
           case 'trayRefilled': onTrayRefilled(ev, t, rm); break;
-          case 'swap': onSwap(ev, t, rm); break;
-          case 'stuck':
-            if (!rm) {
-              fx.shakeT0 = t + 100;
-              extend(fx.shakeT0 + SHAKE_MS);
-            }
-            break;
           case 'gameOver':
             fx.goT0 = t + (rm ? 0 : 180);
             extend(fx.goT0 + (rm ? 240 : BOARD_SIZE * GO_ROW + BOARD_SIZE * 7 + GO_CELL));
@@ -1985,9 +1706,7 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     particles.clear();
     for (const b of bands) b.on = false;
     for (const tx of texts) tx.on = false;
-    for (const f of flyers) f.on = false;
     for (const sf of slotFx) sf.kind = S_NONE;
-    fx.shakeT0 = -1e9;
     fx.thumpT0 = -1e9;
     fx.goT0 = -1e9; // a restored finished game shows its fill at once
     fx.ringT0 = -1e9;
@@ -1995,7 +1714,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     activeUntil = 0;
     drag.on = false;
     lastDrag.t = -1e9;
-    hint = null;
     pv.board = null;
     pv.result = null;
     preview = null;
@@ -2094,14 +1812,13 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     const i = d.trayIndex;
     const sf = slotFx[i];
     const bc = layout.board.cell;
-    const s = safeState();
     // Where the piece is drawn right now: in its slot (possibly mid deal-in / mid return).
     let fx0 = d.x;
     let fy0 = d.y;
     let fcell = bc;
     let fromSlot = false;
     if (i >= 0 && i < TRAY_SIZE && d.piece) {
-      const v = slotVisual(i, d.piece, t, reducedMotion(), s);
+      const v = slotVisual(i, d.piece, t);
       const cs = v.cell * v.scale;
       fx0 = v.x + (d.piece.cols * v.cell * (1 - v.scale)) / 2;
       fy0 = v.y + (d.piece.rows * v.cell * (1 - v.scale)) / 2;
@@ -2207,19 +1924,6 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
       extend(t + RETURN_MS);
       wake();
     },
-    setHint(move) {
-      hint = move && Number.isInteger(move.trayIndex) ? { trayIndex: move.trayIndex, row: move.row, col: move.col } : null;
-      hintT0 = now();
-      wake();
-    },
-    setSwapMode(on) {
-      swapMode = !!on;
-      wake();
-    },
-    /** Where collected stars fly to (canvas CSS px). Defaults to the board's top-right. */
-    setStarTarget(x, y) {
-      starTarget = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-    },
     handleEvents,
     reset() {
       dropAnimations();
@@ -2318,14 +2022,15 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
         frames: dbg.frames, drawn: dbg.drawn, full: dbg.full, pxDrawn: dbg.pxDrawn, rects: dbg.rects,
         dpr, dprCap, governed, governorSteppedDown: gov.steppedDown, backing: [canvas.width, canvas.height], cellFx, slotAnims,
         particles: particles.count, texts: texts.filter((x) => x.on).length,
-        // Banners on (or about to be on) screen: text, ms until gone, ms until they start fading.
+        // Banners on (or about to be on) screen: text, CSS px width at rest (outline included), ms
+        // until gone, ms until they start fading.
         banners: texts.filter((x) => x.on && x.kind === T_BANNER).map((x) => {
           const t = now();
           const fadeAt = x.cut ? x.cut : x.t0 + x.dur * (x.rm ? BANNER_RM_FADE_AT : BANNER_FADE_AT);
-          return { text: x.text, endsIn: x.end - t, solidUntil: Math.min(x.end, fadeAt) - t };
+          return { text: x.text, width: x.sw, endsIn: x.end - t, solidUntil: Math.min(x.end, fadeAt) - t };
         }),
-        flyers: flyers.filter((x) => x.on).length, dragOn: drag.on, animating: animMode(now(), safeState(), reducedMotion()),
-        scheduled: !!raf || !!decorTimer,
+        dragOn: drag.on, animating: isMoving(now(), reducedMotion()),
+        scheduled: !!raf,
       };
     },
     /**

@@ -10,7 +10,7 @@
 //
 // What is trustworthy (headless): rAF callback script time, counts, and latencies measured from
 // event timestamps to the end of the rAF callback that draws them. NOT trustworthy: frame presentation
-// (headless has no real compositor/vsync), so rAF interval numbers are printed only as a hint.
+// (headless has no real compositor/vsync), so rAF interval numbers are printed for reference only.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -202,7 +202,7 @@ async function runOnce(browserType, throttle) {
 
   const scenario = (spec) => page.evaluate((spec) => {
     __h.setScenario({
-      cells: spec.cells || [], stars: spec.stars,
+      cells: spec.cells || [],
       tray: spec.tray.map((t, i) => (t ? __h.piece(t[0], 5000 + i + Math.floor(Math.random() * 1e6), t[1] || 5) : null)),
     });
   }, spec);
@@ -308,7 +308,7 @@ async function runOnce(browserType, throttle) {
   ];
   await phase('effects', async () => {
     for (const [, cells, tray, r, c] of clearCases) {
-      await scenario({ cells: cells.map((x, k) => (k % 9 === 4 ? [...x, 1] : x)), tray: [tray[0], ['dot', 2], ['o2', 1]], stars: 2 });
+      await scenario({ cells, tray: [tray[0], ['dot', 2], ['o2', 1]] });
       await sleep(150);
       await drag(0, r, c, { moves: 8, gap: 16 });
       await settle(1100);
@@ -321,7 +321,7 @@ async function runOnce(browserType, throttle) {
     // Game over: holes everywhere, nothing big fits after the dot.
     const cells = [];
     for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if ((r + c) % 3 !== 0) cells.push([r, c, 1 + ((r * 3 + c) % 7)]);
-    await scenario({ cells, tray: [['dot', 5], ['o3', 3], ['o2', 6]], stars: 0 });
+    await scenario({ cells, tray: [['dot', 5], ['o3', 3], ['o2', 6]] });
     await sleep(100);
     await drag(0, 0, 0, { moves: 8, gap: 16 });
     await settle(1500);
@@ -330,7 +330,7 @@ async function runOnce(browserType, throttle) {
   // Back-to-back: three clearing placements and then a piece from the freshly dealt tray, each drag
   // started the moment the previous finger lifted (a fast player).
   await phase('rapid', async () => {
-    await scenario({ cells: rowsExcept([5, 6, 7], 0), tray: [['dot', 4], ['dot', 2], ['dot', 6]], stars: 1 });
+    await scenario({ cells: rowsExcept([5, 6, 7], 0), tray: [['dot', 4], ['dot', 2], ['dot', 6]] });
     await sleep(200);
     // ~150 ms per drag (pickup ease done): well inside the previous move's line-clear / deal animation.
     const fast = { moves: 3, gap: 0, minDuration: 150 };
@@ -346,16 +346,10 @@ async function runOnce(browserType, throttle) {
   // Idle: nothing moving → frames requested.
   await settle(600);
   await phase('idle', async () => sleep(2000));
-  await page.evaluate(() => __h.renderer.setHint({ trayIndex: 0, row: 0, col: 0 }));
-  await phase('hint-loop', async () => sleep(2000));
-  await page.evaluate(() => { __h.renderer.setHint(null); __h.setSwapMode(true); });
-  await phase('swap-loop', async () => sleep(2000));
-  await page.evaluate(() => __h.setSwapMode(false));
-  await settle(300);
-  await phase('idle-after', async () => sleep(1500));
-  // Hidden page: no frames at all.
+  // Hidden page: no frames at all, even while a frame hook keeps asking for them.
   const hiddenFrames = await page.evaluate(async () => {
-    __h.renderer.setHint({ trayIndex: 0, row: 0, col: 0 });
+    const removeHook = __h.renderer.addFrameHook(() => true);
+    __h.renderer.requestFrame();
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -365,7 +359,7 @@ async function runOnce(browserType, throttle) {
     delete document.hidden;
     delete document.visibilityState;
     document.dispatchEvent(new Event('visibilitychange'));
-    __h.renderer.setHint(null);
+    removeHook();
     return n;
   });
 
@@ -439,7 +433,7 @@ async function runOnce(browserType, throttle) {
     const dur = (phases[k].m1.t - phases[k].m0.t) / 1000;
     return { frames: fr.length, perSec: +(fr.length / dur).toFixed(1), taskMsPerSec: +taskPerSec(phases[k]).toFixed(1), scriptP50: pct(fr.map((f) => f.script), 50), scriptMs_perSec: +(fr.reduce((a, f) => a + f.script, 0) / dur).toFixed(1) };
   };
-  out.idle = { idle: fps('idle'), idleAfter: fps('idle-after'), hint: fps('hint-loop'), swap: fps('swap-loop'), hiddenFrames };
+  out.idle = { idle: fps('idle'), hiddenFrames };
   return out;
 }
 
@@ -480,5 +474,5 @@ function printOne(r) {
   console.log(`effects up→placed drawn ms: ${s(r.effects.toDraw)}  deferral: ${s(r.effects.deferral)}`);
   console.log(`rapid  frame script ms: ${s(r.rapid.frames)}  >16.7: ${r.rapid.frames.over16}`);
   console.log(`rapid  up→placed drawn ms: ${s(r.rapid.toDraw)}  deferral: ${s(r.rapid.deferral)}  places ${r.rapid.places}/${r.rapid.ups} ups, renderer busy at ${r.rapid.busyAtUp} ups`);
-  console.log(`idle   frames/s idle ${r.idle.idle.perSec} (task ${r.idle.idle.taskMsPerSec} ms/s) after ${r.idle.idleAfter.perSec} | hint ${r.idle.hint.perSec}/s (script ${r.idle.hint.scriptMs_perSec}, task ${r.idle.hint.taskMsPerSec} ms/s) | swap ${r.idle.swap.perSec}/s (script ${r.idle.swap.scriptMs_perSec}, task ${r.idle.swap.taskMsPerSec} ms/s) | hidden ${r.idle.hiddenFrames}`);
+  console.log(`idle   frames/s idle ${r.idle.idle.perSec} (task ${r.idle.idle.taskMsPerSec} ms/s) | hidden ${r.idle.hiddenFrames}`);
 }

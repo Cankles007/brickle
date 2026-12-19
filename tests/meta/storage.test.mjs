@@ -220,14 +220,14 @@ test('migration list is applied on read (schema override)', async () => {
 
 test('quota errors: localStorage full → keeps playing, IndexedDB keeps the data, reload restores it', async () => {
   const dev = device({ quota: 4000 });
-  dev.ls.map.set('other-app:blob', 'x'.repeat(3000)); // someone else on the same origin
+  dev.ls.map.set('other-app:blob', 'x'.repeat(3200)); // someone else on the same origin
   const m = await boot(dev);
   for (let i = 0; i < 20; i++) m.saves.save('classic', fakeGame(i * 10, i));
   m.records.recordGame({ mode: 'classic', score: 1234 });
   assert.equal(m.saves.load('classic').score, 190);
   assert.equal(m.storage.status().local, 'degraded');
   await m.saves.flush();
-  assert.equal(dev.ls.map.get('other-app:blob').length, 3000, 'never touches other keys');
+  assert.equal(dev.ls.map.get('other-app:blob').length, 3200, 'never touches other keys');
   const m2 = await boot(dev);
   assert.equal(m2.saves.load('classic').score, 190);
   assert.equal(m2.records.bestFor('classic'), 1234);

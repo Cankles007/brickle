@@ -79,21 +79,13 @@
 <link rel="modulepreload" href="js/meta/achievements.js">
 <link rel="modulepreload" href="js/meta/storage.js">
 <link rel="modulepreload" href="js/meta/backup.js">
-<link rel="modulepreload" href="js/ai/index.js">
-<link rel="modulepreload" href="js/ai/search.js">
-<link rel="modulepreload" href="js/ai/bits.js">
-<link rel="modulepreload" href="js/ai/evaluate.js">
-<link rel="modulepreload" href="js/ai/solvable.js">
 </head>
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.6L14.7 8.88L21.51 9.51L16.37 14.02L17.88 20.69L12 17.2L6.12 20.69L7.63 14.02L2.49 9.51L9.3 8.88Z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.6" y="4.5" width="4.6" height="15" rx="2"/><rect x="13.8" y="4.5" width="4.6" height="15" rx="2"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 4.9v14.2c0 1 1.1 1.6 1.9 1L20 13c.7-.5.7-1.5 0-2L9.4 3.9c-.8-.6-1.9 0-1.9 1z"/></symbol>
-    <symbol id="i-swap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.4 10.2a7.6 7.6 0 0 1 13.4-4"/><path d="M18.7 2.6v4.3h-4.3"/><path d="M19.6 13.8a7.6 7.6 0 0 1-13.4 4"/><path d="M5.3 21.4v-4.3h4.3"/></g></symbol>
-    <symbol id="i-hint" viewBox="0 0 24 24"><path d="M12 2.6a6.9 6.9 0 0 0-4.2 12.4c.6.5 1 1.2 1 2v.5h6.4V17c0-.8.4-1.5 1-2A6.9 6.9 0 0 0 12 2.6z"/><rect x="8.8" y="18.6" width="6.4" height="2.8" rx="1.4"/></symbol>
     <symbol id="i-restart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.8 12.5A7.3 7.3 0 1 0 7.2 6.8"/><path d="M6.6 2.6v4.6h4.6"/></g></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6.8 3.4h10.4v5.4a5.2 5.2 0 0 1-10.4 0z"/><path d="M7 5.6H4.5v1.2a3.4 3.4 0 0 0 3 3.4M17 5.6h2.5v1.2a3.4 3.4 0 0 1-3 3.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><rect x="10.6" y="13" width="2.8" height="4.4"/><rect x="7.4" y="17.2" width="9.2" height="3.6" rx="1.4"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.8 4.8 7.8 12l7 7.2" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -112,35 +104,32 @@
   </defs>
 </svg>
 
-<!-- The board is the product. The canvas fills the whole column; the HUD and the power-up bar float
-     over it and pass touches through wherever they have no control. -->
+<!-- The board is the product. The canvas fills the whole column; the HUD floats over it and passes
+     touches through wherever it has no control. -->
 <main id="game" class="game">
   <div id="col" class="col">
     <canvas id="stage" aria-label="Game board. Drag pieces from the tray onto the board. Keys 1, 2 and 3 pick a piece, arrows move it, Enter places it." tabindex="0"></canvas>
     <div id="coach" class="coach" aria-hidden="true"></div>
     <div class="frame">
+      <!-- Top of the screen: the best score to beat (left) and the pause/menu button (right). -->
+      <div class="topbar">
+        <p id="hud-best" class="best is-empty"><svg class="i" aria-hidden="true"><use href="#i-crown"/></svg><span id="hud-best-label" class="sr-only">Best</span><span id="hud-best-text"></span></p>
+        <button id="btn-menu" class="icon-btn topbar__menu" type="button" aria-label="Pause and menu"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
+      </div>
       <header id="hud" class="hud">
-        <button id="btn-menu" class="icon-btn hud__menu" type="button" aria-label="Pause and menu"><svg class="i" aria-hidden="true"><use href="#i-pause"/></svg></button>
         <div class="hud__score">
           <span class="sr-only">Score</span>
           <span id="hud-score" class="score">0</span>
-          <span id="hud-best" class="best is-empty"><svg class="i" aria-hidden="true"><use href="#i-crown"/></svg><span id="hud-best-text"></span></span>
         </div>
-        <div id="hud-stars" class="stars" role="img" aria-label="0 stars"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg><span id="hud-stars-n">0</span></div>
-        <div id="hud-combo" class="combo" aria-hidden="true"><span id="hud-combo-x">×1</span><span class="combo__max">max</span><span class="combo__left"><i></i><i></i><i></i></span></div>
+        <div id="hud-combo" class="combo" aria-hidden="true"><span id="hud-combo-x">×1</span><span class="combo__left"><i></i><i></i><i></i></span></div>
         <p id="hud-daily" class="daily-chip" hidden><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg><span class="daily-chip__word">Daily ·</span><span id="hud-daily-text"></span></p>
-        <!-- Trophy toasts: one at a time, in the HUD's lower row (never over the score, stars, board,
-             tray or bar), and never in the way of a touch. -->
+        <!-- Toasts: one at a time, in the HUD's lower row (never over the score, the board or the
+             tray), and never in the way of a touch. -->
         <div id="toasts" class="toasts" aria-live="polite"></div>
       </header>
       <!-- The band is where the renderer lays out board + tray. Until the canvas draws its first
            frame, a CSS copy of the empty board (same geometry, under the canvas) fills it. -->
       <div id="band" class="band"><div id="board-ph" class="board-ph" aria-hidden="true"></div></div>
-      <nav id="bar" class="bar" aria-label="Power-ups">
-        <p id="tip" class="tip" aria-hidden="true"></p>
-        <button id="btn-hint" class="pw" type="button" aria-disabled="true" aria-label="Hint, costs 1 star"><svg class="i" aria-hidden="true"><use href="#i-hint"/></svg>Hint<span class="pw__cost" aria-hidden="true">1<svg class="i"><use href="#i-star"/></svg></span></button>
-        <button id="btn-swap" class="pw" type="button" aria-disabled="true" aria-label="Swap, costs 3 stars"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg><span id="swap-label">Swap</span><span class="pw__cost" aria-hidden="true">3<svg class="i"><use href="#i-star"/></svg></span></button>
-      </nav>
     </div>
   </div>
 </main>

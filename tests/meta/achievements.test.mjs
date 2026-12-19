@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACHIEVEMENTS, mergeAchievements, sanitizeAchievements, emptyAchievements } from '../../js/meta/achievements.js';
+import { ACHIEVEMENTS, COUNTERS, mergeAchievements, sanitizeAchievements, emptyAchievements } from '../../js/meta/achievements.js';
 import { KEYS } from '../../js/meta/schema.js';
 import { seedFor } from '../../js/meta/daily.js';
 import { device, boot } from './fakes.mjs';
 
-const piece = { uid: 1, shapeId: 'I2', hue: 3, cells: [[0, 0], [0, 1]], rows: 1, cols: 2, star: -1 };
-const zeroStats = { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 };
+const piece = { uid: 1, shapeId: 'I2', hue: 3, cells: [[0, 0], [0, 1]], rows: 1, cols: 2 };
+const zeroStats = { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, allClears: 0 };
 
 /** Realistic event batches, in core's order. */
 const ev = {
@@ -15,25 +15,27 @@ const ev = {
     ...(prevCombo ? [{ type: 'comboLost', previous: prevCombo }] : []),
     { type: 'score', score, delta: 2 },
   ],
-  placeClear: (score, { lines = 1, combo = 1, stars = 0, total = 0, allClear = false } = {}) => [
+  placeClear: (score, { lines = 1, combo = 1, allClear = false } = {}) => [
     { type: 'placed', trayIndex: 1, piece, row: 7, col: 0, cells: [[7, 0], [7, 1]], points: 2 },
-    { type: 'cleared', rows: Array.from({ length: Math.min(lines, 8) }, (_, i) => i), cols: [], lines, cells: [], points: 10 * lines * lines * combo, combo },
-    ...(stars ? [{ type: 'stars', collected: stars, gained: stars, total, cells: [] }] : []),
+    { type: 'cleared', rows: Array.from({ length: Math.min(lines, 8) }, (_, i) => i), cols: [], lines, cells: [{ row: 7, col: 0, hue: 3 }], points: 10 * lines * lines * combo, combo },
     ...(allClear ? [{ type: 'allClear', points: 300 }] : []),
     { type: 'score', score, delta: 10 },
     { type: 'trayRefilled', tray: [piece, piece, piece] },
   ],
-  stuck: (score) => [...ev.placeNoClear(score), { type: 'stuck' }],
-  swap: (stars) => [{ type: 'swap', trayIndex: 0, oldPiece: piece, newPiece: piece, stars }],
-  hint: (stars) => [{ type: 'hint', stars }],
   gameOver: (score, stats = {}) => [...ev.placeNoClear(score), { type: 'gameOver', score, stats: { ...zeroStats, ...stats } }],
 };
 
-const state = (o = {}) => ({ mode: 'classic', seed: 1, score: 0, combo: 0, stars: 0, stuck: false, status: 'playing', turn: 0, stats: zeroStats, ...o });
+const state = (o = {}) => ({ mode: 'classic', seed: 1, board: { size: 8, cells: new Array(64).fill(0) }, tray: [piece, piece, piece],
+  score: 0, combo: 0, sinceClear: 0, status: 'playing', turn: 0, stats: zeroStats, ...o });
 const ids = (list) => list.map((a) => a.id).sort();
 
-test('definitions: 18–24 unique ids, complete fields, emoji icons', () => {
-  assert.ok(ACHIEVEMENTS.length >= 18 && ACHIEVEMENTS.length <= 24);
+test('definitions: the 17 trophies, unique ids, complete fields, emoji icons', () => {
+  assert.deepEqual(ACHIEVEMENTS.map((a) => a.id), [
+    'first-clear', 'first-combo', 'daily-first', 'hat-trick', 'line-party', 'combo-5', 'combo-10', 'all-clear',
+    'score-1k', 'score-5k', 'score-10k', 'tidy-champ', 'warming-up', 'brick-buddy', 'line-machine', 'streak-3', 'streak-7',
+  ]);
+  for (const a of ACHIEVEMENTS) assert.ok(COUNTERS.includes(a.counter), `${a.id} counter is tracked`);
+  for (const c of COUNTERS) assert.ok(ACHIEVEMENTS.some((a) => a.counter === c), `${c} is used`);
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.title)).size, ACHIEVEMENTS.length);
   for (const a of ACHIEVEMENTS) {
@@ -42,17 +44,15 @@ test('definitions: 18–24 unique ids, complete fields, emoji icons', () => {
   }
 });
 
-test('first steps: first clear, first combo, first star, swap, hint', async () => {
+test('first steps: first clear, first combo', async () => {
   const m = await boot(device());
   const s = state();
   assert.deepEqual(m.achievements.handleEvents(ev.placeNoClear(2), s), []);
   assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(14), s)), ['first-clear']);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(40, { combo: 2, stars: 1, total: 1 }), s)), ['first-combo', 'first-star']);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.hint(0), s)), ['bright-idea']);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.swap(0), s)), ['switcheroo']);
+  assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(40, { combo: 2 }), s)), ['first-combo']);
   assert.deepEqual(m.achievements.handleEvents(ev.placeClear(60, { combo: 3 }), s), [], 'only new ones are returned');
   const unlocked = m.achievements.all().filter((a) => a.unlocked);
-  assert.equal(unlocked.length, 5);
+  assert.equal(unlocked.length, 2);
   for (const a of unlocked) assert.equal(a.unlockedAt, m.achievements.all().find((x) => x.id === a.id).unlockedAt);
 });
 
@@ -82,29 +82,6 @@ test('score milestones unlock mid-game from score events, with progress', async 
   assert.deepEqual(m.achievements.all().find((a) => a.id === 'score-5k').progress, [4200, 5000]);
   assert.deepEqual(ids(m.achievements.handleEvents(ev.placeNoClear(5100), s)), ['score-5k']);
   assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(10050), s)), ['first-clear', 'score-10k']);
-});
-
-test('collection: stars held, 50 stars collected, 25 swaps, escape from stuck', async () => {
-  const m = await boot(device());
-  const s = state();
-  m.achievements.handleEvents(ev.placeClear(10, { stars: 2, total: 8 }), s);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(20, { stars: 1, total: 9 }), s)), ['pocketful']);
-  for (let i = 0; i < 46; i++) m.achievements.handleEvents(ev.placeClear(30 + i, { stars: 1, total: 9 }), s);
-  assert.deepEqual(m.achievements.all().find((a) => a.id === 'star-jar').progress, [49, 50]);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.placeClear(99, { stars: 1, total: 9 }), s)), ['star-jar']);
-  // A swap when not stuck is not an escape.
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.swap(6), s)), ['switcheroo']);
-  // Stuck, then swap → escape.
-  m.achievements.handleEvents(ev.stuck(120), s);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.swap(3), s)), ['escape']);
-  for (let i = 0; i < 22; i++) m.achievements.handleEvents(ev.swap(3), s);
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.swap(3), s)), ['swap-shop']);
-});
-
-test('stuck flag is per game: a new game state resets it', async () => {
-  const m = await boot(device());
-  m.achievements.handleEvents(ev.stuck(10), state());
-  assert.deepEqual(ids(m.achievements.handleEvents(ev.swap(0), state())), ['switcheroo']);
 });
 
 test('habit: games played, lines total, daily, streaks', async () => {
@@ -163,13 +140,13 @@ test('progress is persisted and survives a reload; soft score updates are batche
   const dev = device();
   const m = await boot(dev);
   const s = state();
-  m.achievements.handleEvents(ev.placeClear(50, { stars: 3, total: 3 }), s);
+  for (let i = 0; i < 3; i++) m.achievements.handleEvents(ev.placeClear(50, { allClear: true }), s);
   const writes = dev.ls.writes;
   for (let i = 0; i < 20; i++) m.achievements.handleEvents(ev.placeNoClear(60 + i), s);
   assert.equal(dev.ls.writes, writes, 'plain moves do not write achievements');
   const m2 = await boot(dev);
-  assert.deepEqual(m2.achievements.all().find((a) => a.id === 'star-jar').progress, [3, 50]);
-  assert.ok(m2.achievements.all().find((a) => a.id === 'first-star').unlocked);
+  assert.deepEqual(m2.achievements.all().find((a) => a.id === 'tidy-champ').progress, [3, 5]);
+  assert.ok(m2.achievements.all().find((a) => a.id === 'all-clear').unlocked);
 });
 
 test('handleEvents is robust to junk and cheap', async () => {
@@ -199,12 +176,12 @@ test('unlocks are retroactive from records (e.g. achievements copy lost)', async
 });
 
 test('merge never re-locks and keeps the earliest unlock time', () => {
-  const a = { unlocked: { 'first-clear': 500, 'future-thing': 7 }, counters: { lines: 10, swaps: 1 } };
-  const b = { unlocked: { 'first-clear': 300, 'hat-trick': 900 }, counters: { lines: 4, swaps: 9 } };
+  const a = { unlocked: { 'first-clear': 500, 'future-thing': 7 }, counters: { lines: 10, games: 1 } };
+  const b = { unlocked: { 'first-clear': 300, 'hat-trick': 900 }, counters: { lines: 4, games: 9 } };
   const m = mergeAchievements(a, b);
   assert.deepEqual(m.unlocked, { 'first-clear': 300, 'future-thing': 7, 'hat-trick': 900 });
   assert.equal(m.counters.lines, 10);
-  assert.equal(m.counters.swaps, 9);
+  assert.equal(m.counters.games, 9);
   assert.deepEqual(mergeAchievements(m, emptyAchievements()), m);
   assert.deepEqual(sanitizeAchievements({ unlocked: { x: 'bad' }, counters: { lines: -1 } }).unlocked, { x: 1 });
 });

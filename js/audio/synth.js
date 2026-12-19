@@ -220,23 +220,15 @@ export function createEngine(ctx, opts = {}) {
         sources.push(o);
         break;
       }
-      case 'noise':
-      case 'sweep': {
+      case 'noise': {
         const src = ctx.createBufferSource();
         src.buffer = getNoise();
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
         bp.Q.value = p.q ?? 2;
         const e = ctx.createGain();
-        if (p.voice === 'noise') {
-          bp.frequency.value = Math.min(p.band, PARTIAL_CEILING_HZ);
-          end = envelope(e.gain, t, g, p.attack, p.decay);
-        } else {
-          const dur = p.attack + p.decay;
-          bp.frequency.setValueAtTime(p.from, t);
-          bp.frequency.exponentialRampToValueAtTime(Math.min(p.to, PARTIAL_CEILING_HZ), t + dur);
-          end = envelope(e.gain, t, g, p.attack, p.decay);
-        }
+        bp.frequency.value = Math.min(p.band, PARTIAL_CEILING_HZ);
+        end = envelope(e.gain, t, g, p.attack, p.decay);
         src.connect(bp);
         bp.connect(e);
         e.connect(out);
@@ -316,8 +308,7 @@ export function createEngine(ctx, opts = {}) {
   function startNote(note, t, bus, cls, group) {
     const preset = note && PRESETS[note.p];
     if (!preset) return null;
-    const noisy = preset.voice === 'noise' || preset.voice === 'sweep';
-    if (!noisy && !(note.hz > 0)) return null;
+    if (preset.voice !== 'noise' && !(note.hz > 0)) return null;
     // Cap simultaneous voices: steal the oldest voice of the least important class first.
     while (voices.size >= maxVoices) {
       let victim = null;

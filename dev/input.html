@@ -24,7 +24,6 @@
 <body>
 <div id="wrap">
   <div id="bar">
-    <button id="swap" type="button">Swap mode: off</button>
     <button id="lock" type="button">Locked: off</button>
     <button id="new" type="button">New game</button>
     <span id="which"></span>
@@ -56,7 +55,6 @@ function createStubRenderer({ canvas, getState }) {
   const ctx = canvas.getContext('2d');
   let layout = computeLayout(1, 1, 1);
   let drag = null;
-  let swapMode = false;
   let raf = 0;
   const HUES = ['#000', '#D71332', '#FB7813', '#FBE533', '#0EB562', '#66F0F4', '#4888F4', '#EC1ACD'];
   function resize() {
@@ -85,7 +83,7 @@ function createStubRenderer({ canvas, getState }) {
       else { ctx.fillStyle = '#2F2445'; ctx.fillRect(b.x + c * b.cell + 1, b.y + r * b.cell + 1, b.cell - 2, b.cell - 2); }
     }
     layout.tray.slots.forEach((slot, i) => {
-      ctx.strokeStyle = swapMode ? '#FFB52E' : '#3E3058';
+      ctx.strokeStyle = '#3E3058';
       ctx.strokeRect(slot.x + 0.5, slot.y + 0.5, slot.width - 1, slot.height - 1);
       const p = s.tray[i];
       if (!p || (drag && drag.trayIndex === i)) return;
@@ -107,7 +105,6 @@ function createStubRenderer({ canvas, getState }) {
     kind: 'stub',
     resize, getLayout: () => layout,
     setDrag(d) { drag = d; }, cancelDrag() { drag = null; },
-    setHint() {}, setSwapMode(on) { swapMode = on; }, setStarTarget() {},
     handleEvents() {},
     reset() {}, refreshTheme() {},
     start() { if (!raf) draw(); }, stop() { cancelAnimationFrame(raf); raf = 0; }, destroy() { this.stop(); },
@@ -135,32 +132,26 @@ if (params.get('insets') && typeof renderer.setInsets === 'function') {
 }
 
 const h = {
-  log: [], hooks: [], locked: false, swapMode: false, renderer, settings,
-  /** performance.now() of every actions.place / swap call (benchmarks measure input deferral). */
+  log: [], hooks: [], locked: false, renderer, settings,
+  /** performance.now() of every actions.place call (benchmarks measure input deferral). */
   placeTimes: [],
   get game() { return game; },
   layout: () => renderer.getLayout(),
   canvasRect: () => { const r = canvas.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; },
   newGame(s = seed) { input.cancel(); game = new Game({ seed: s }); renderer.reset(); },
   /** Replace the board/tray for a test scenario (cells: [r,c,hue][]; tray: shape ids or null). */
-  setScenario({ cells = [], tray, stars } = {}) {
+  setScenario({ cells = [], tray } = {}) {
     input.cancel();
-    const board = { size: 8, cells: new Array(64).fill(0), stars: new Array(64).fill(0) };
-    for (const [r, c, hue, star] of cells) {
-      board.cells[r * 8 + c] = hue || 4;
-      board.stars[r * 8 + c] = star ? 1 : 0;
-    }
+    const board = { size: 8, cells: new Array(64).fill(0) };
+    for (const [r, c, hue] of cells) board.cells[r * 8 + c] = hue || 4;
     game.state.board = board;
     if (tray) game.state.tray = tray;
-    if (Number.isFinite(stars)) game.state.stars = stars;
     game.state.status = 'playing';
-    game.state.stuck = false;
   },
   piece(shapeId, uid, hue = 5) {
     const sh = SHAPE_BY_ID[shapeId];
-    return { uid, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols, star: -1 };
+    return { uid, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols };
   },
-  setSwapMode(on) { h.swapMode = on; renderer.setSwapMode(on); input.setSwapMode(on); swapBtn.textContent = `Swap mode: ${on ? 'on' : 'off'}`; },
 };
 window.__h = h;
 // Record what input tells the renderer, for assertions.
@@ -185,14 +176,6 @@ const input = createInput({
       renderer.handleEvents(events);
       return events;
     },
-    swap(i) {
-      note('swap', i);
-      game.state.stars = Math.max(game.state.stars, 3); // harness: always affordable
-      const events = game.swap(i);
-      renderer.handleEvents(events);
-      h.setSwapMode(false);
-      return events;
-    },
   },
   isLocked: () => h.locked || game.state.status !== 'playing',
   hooks: {
@@ -204,8 +187,6 @@ const input = createInput({
 });
 h.input = input;
 
-const swapBtn = document.getElementById('swap');
-swapBtn.onclick = () => h.setSwapMode(!h.swapMode);
 const lockBtn = document.getElementById('lock');
 lockBtn.onclick = () => { h.locked = !h.locked; lockBtn.textContent = `Locked: ${h.locked ? 'on' : 'off'}`; };
 document.getElementById('new').onclick = () => h.newGame(Math.floor(Math.random() * 1e9));

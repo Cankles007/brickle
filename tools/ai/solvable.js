@@ -1,5 +1,5 @@
 // "Can every piece of this tray be placed, in some order, clears included?"
-// Used by the simulator to judge the generator's fairness and by the bot's Swap policy.
+// Used by the simulator to judge the generator's fairness.
 
 import { arrayToBits, piecePlacements, fullRowMask, fullColByte } from './bits.js';
 

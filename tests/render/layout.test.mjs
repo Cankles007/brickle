@@ -15,7 +15,7 @@ const SIZES = [
 function piece(rows, cols) {
   const cells = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([r, c]);
-  return { uid: 1, hue: 1, cells, rows, cols, star: -1 };
+  return { uid: 1, hue: 1, cells, rows, cols };
 }
 
 const isDevicePx = (v, dpr) => Math.abs(v * dpr - Math.round(v * dpr)) < 1e-6;

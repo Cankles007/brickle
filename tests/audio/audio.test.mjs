@@ -6,8 +6,8 @@ import { MOVE_FADE, ACHIEVEMENT_AFTER } from '../../js/audio/plan.js';
 import { clearLanding } from '../../js/audio/sounds.js';
 import { FakeAudioContext, FakeOfflineAudioContext, fakeTimers, fakeTarget, seeded, flush } from './fake-audio.mjs';
 
-const ALL = ['pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'star', 'swap', 'hint',
-  'stuck', 'gameOver', 'newBest', 'ui', 'deal', 'achievement'];
+const ALL = ['pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'gameOver', 'newBest', 'ui',
+  'deal', 'achievement'];
 const FINGER = ['pickup', 'snap', 'place', 'invalid'];
 
 function rig(settingsOverride = {}, depsOverride = {}) {
@@ -62,7 +62,6 @@ const cleared = (lines, combo) => ({ type: 'cleared', rows: [0], cols: [], lines
 const burst = [
   { type: 'placed', trayIndex: 0, piece: {}, row: 0, col: 0, cells: [[0, 0], [0, 1]], points: 2 },
   { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, cells: [], points: 800, combo: 5 },
-  { type: 'stars', collected: 2, gained: 2, total: 4, cells: [] },
   { type: 'allClear', points: 300 },
   { type: 'score', score: 1000, delta: 1102 },
   { type: 'trayRefilled', tray: [] },
@@ -167,7 +166,7 @@ test('a clearing move: place and the first clear note start at the move instant;
   const ctx = r.ctx();
   ctx.currentTime = 7.25;
   const before = ctx.sources.length;
-  r.audio.handleEvents([placed(4), cleared(2, 4), { type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }]);
+  r.audio.handleEvents([placed(4), cleared(2, 4)]);
   const mine = ctx.sources.slice(before);
   const starts = mine.map((s) => s.startAt - 7.25);
   assert.ok(starts.filter((t) => t === 0).length >= 2, 'place + first clear note at offset 0');
@@ -595,7 +594,7 @@ test('every SFX schedules sources after unlock, all start now or later and stop'
   for (const n of ALL) {
     const before = ctx.sources.length;
     r.tick(500);
-    r.audio.play(n, { lines: 3, combo: 4, count: 2 });
+    r.audio.play(n, { lines: 3, combo: 4 });
     const mine = ctx.sources.slice(before);
     assert.ok(mine.length > 0, `${n} produced no sources`);
     for (const s of mine) {
@@ -612,7 +611,7 @@ test('unknown names and junk params never throw', () => {
   const { audio } = rig();
   audio.unlock();
   for (const n of [undefined, null, 3, 'constructor', '__proto__', 'toString', 'CLEAR']) audio.play(n);
-  for (const p of [null, 7, 'x', { lines: Infinity, combo: -Infinity }, { count: 1e9 }]) audio.play('clear', p);
+  for (const p of [null, 7, 'x', { lines: Infinity, combo: -Infinity }, { combo: 1e9 }]) audio.play('clear', p);
   audio.handleEvents('nope');
-  audio.handleEvents([{ type: 'cleared' }, { type: 'stars' }, { type: 'placed' }]);
+  audio.handleEvents([{ type: 'cleared' }, { type: 'cleared', lines: 1e9, combo: 1e9 }, { type: 'placed' }]);
 });

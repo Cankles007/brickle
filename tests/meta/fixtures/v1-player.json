@@ -1,0 +1,287 @@
+{
+ "about": "Written by Brickle 8bec1b8 (the live version with stars, Swap and Hint). Regenerate with make-v1-player.mjs.",
+ "time": 1797213600000,
+ "localStorage": {
+  "brickle:settings": "{\"v\":2,\"r\":4,\"t\":1796940000000,\"h\":\"71ab7b5b\",\"d\":{\"sfx\":false,\"music\":true,\"haptics\":true,\"theme\":\"night\"}}",
+  "brickle:settings.bak": "{\"v\":2,\"r\":3,\"t\":1796940000000,\"h\":\"88d419f2\",\"d\":{\"sfx\":false,\"music\":false,\"haptics\":true,\"theme\":\"night\"}}",
+  "brickle:achievements": "{\"v\":1,\"r\":1585,\"t\":1797213600000,\"h\":\"4a21ffef\",\"d\":{\"unlocked\":{\"first-clear\":1796940000000,\"first-combo\":1796940000000,\"first-star\":1796940000000,\"bright-idea\":1796940000000,\"combo-5\":1796940000000,\"combo-10\":1796940000000,\"score-1k\":1796940000000,\"pocketful\":1796940000000,\"switcheroo\":1796940000000,\"escape\":1796940000000,\"score-5k\":1796940000000,\"star-jar\":1796940000000,\"hat-trick\":1796940000000,\"score-10k\":1796940000000,\"swap-shop\":1796940000000,\"line-machine\":1796943600000,\"daily-first\":1796954400000,\"streak-3\":1797127200000},\"counters\":{\"lines\":1547,\"bestCombo\":34,\"maxLines\":3,\"stars\":742,\"maxStarsHeld\":9,\"allClears\":0,\"swaps\":117,\"hints\":8,\"escapes\":117,\"games\":7,\"dailyGames\":3,\"bestScore\":22273,\"bestStreak\":3}}}",
+  "brickle:achievements.bak": "{\"v\":1,\"r\":1584,\"t\":1797213600000,\"h\":\"568b0b2a\",\"d\":{\"unlocked\":{\"first-clear\":1796940000000,\"first-combo\":1796940000000,\"first-star\":1796940000000,\"bright-idea\":1796940000000,\"combo-5\":1796940000000,\"combo-10\":1796940000000,\"score-1k\":1796940000000,\"pocketful\":1796940000000,\"switcheroo\":1796940000000,\"escape\":1796940000000,\"score-5k\":1796940000000,\"star-jar\":1796940000000,\"hat-trick\":1796940000000,\"score-10k\":1796940000000,\"swap-shop\":1796940000000,\"line-machine\":1796943600000,\"daily-first\":1796954400000,\"streak-3\":1797127200000},\"counters\":{\"lines\":1546,\"bestCombo\":34,\"maxLines\":3,\"stars\":742,\"maxStarsHeld\":9,\"allClears\":0,\"swaps\":117,\"hints\":8,\"escapes\":117,\"games\":7,\"dailyGames\":3,\"bestScore\":22273,\"bestStreak\":3}}}",
+  "brickle:records": "{\"v\":1,\"r\":7,\"t\":1797127200000,\"h\":\"332a7770\",\"d\":{\"classic\":{\"best\":22273,\"games\":4,\"totalScore\":62065,\"bestCombo\":27,\"maxLines\":3,\"lines\":929,\"allClears\":0},\"daily\":{\"2026-12-10\":{\"best\":11517,\"plays\":1},\"2026-12-11\":{\"best\":15108,\"plays\":1},\"2026-12-12\":{\"best\":15074,\"plays\":1}},\"dayStreak\":3,\"lastDailyKey\":\"2026-12-12\"}}",
+  "brickle:records.bak": "{\"v\":1,\"r\":6,\"t\":1797040800000,\"h\":\"14403f83\",\"d\":{\"classic\":{\"best\":22273,\"games\":4,\"totalScore\":62065,\"bestCombo\":27,\"maxLines\":3,\"lines\":929,\"allClears\":0},\"daily\":{\"2026-12-10\":{\"best\":11517,\"plays\":1},\"2026-12-11\":{\"best\":15108,\"plays\":1}},\"dayStreak\":2,\"lastDailyKey\":\"2026-12-11\"}}",
+  "brickle:save:classic": "{\"v\":1,\"r\":1,\"t\":1797213600000,\"h\":\"34fa050e\",\"d\":{\"game\":{\"v\":1,\"mode\":\"classic\",\"seed\":777,\"rng\":2384308463,\"nextUid\":28,\"board\":{\"size\":8,\"cells\":[7,7,3,0,0,0,0,0,7,0,3,0,0,0,2,0,0,0,3,0,2,2,2,0,7,7,0,1,1,3,3,0,7,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"stars\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},\"tray\":[null,{\"uid\":26,\"shapeId\":\"i2h\",\"hue\":6,\"cells\":[[0,0],[0,1]],\"rows\":1,\"cols\":2,\"star\":0},{\"uid\":27,\"shapeId\":\"o2\",\"hue\":5,\"cells\":[[0,0],[0,1],[1,0],[1,1]],\"rows\":2,\"cols\":2,\"star\":-1}],\"score\":242,\"combo\":3,\"sinceClear\":2,\"stars\":4,\"status\":\"playing\",\"stuck\":false,\"turn\":25,\"stats\":{\"placed\":25,\"cellsPlaced\":82,\"lines\":8,\"clears\":7,\"bestCombo\":3,\"maxLines\":2,\"stars\":5,\"swaps\":0,\"hints\":1,\"allClears\":0}},\"dateKey\":null,\"savedAt\":1797213600000}}"
+ },
+ "indexedDB": {
+  "brickle:settings": "{\"v\":2,\"r\":4,\"t\":1796940000000,\"h\":\"71ab7b5b\",\"d\":{\"sfx\":false,\"music\":true,\"haptics\":true,\"theme\":\"night\"}}",
+  "brickle:achievements": "{\"v\":1,\"r\":1585,\"t\":1797213600000,\"h\":\"4a21ffef\",\"d\":{\"unlocked\":{\"first-clear\":1796940000000,\"first-combo\":1796940000000,\"first-star\":1796940000000,\"bright-idea\":1796940000000,\"combo-5\":1796940000000,\"combo-10\":1796940000000,\"score-1k\":1796940000000,\"pocketful\":1796940000000,\"switcheroo\":1796940000000,\"escape\":1796940000000,\"score-5k\":1796940000000,\"star-jar\":1796940000000,\"hat-trick\":1796940000000,\"score-10k\":1796940000000,\"swap-shop\":1796940000000,\"line-machine\":1796943600000,\"daily-first\":1796954400000,\"streak-3\":1797127200000},\"counters\":{\"lines\":1547,\"bestCombo\":34,\"maxLines\":3,\"stars\":742,\"maxStarsHeld\":9,\"allClears\":0,\"swaps\":117,\"hints\":8,\"escapes\":117,\"games\":7,\"dailyGames\":3,\"bestScore\":22273,\"bestStreak\":3}}}",
+  "brickle:records": "{\"v\":1,\"r\":7,\"t\":1797127200000,\"h\":\"332a7770\",\"d\":{\"classic\":{\"best\":22273,\"games\":4,\"totalScore\":62065,\"bestCombo\":27,\"maxLines\":3,\"lines\":929,\"allClears\":0},\"daily\":{\"2026-12-10\":{\"best\":11517,\"plays\":1},\"2026-12-11\":{\"best\":15108,\"plays\":1},\"2026-12-12\":{\"best\":15074,\"plays\":1}},\"dayStreak\":3,\"lastDailyKey\":\"2026-12-12\"}}",
+  "brickle:save:classic": "{\"v\":1,\"r\":1,\"t\":1797213600000,\"h\":\"34fa050e\",\"d\":{\"game\":{\"v\":1,\"mode\":\"classic\",\"seed\":777,\"rng\":2384308463,\"nextUid\":28,\"board\":{\"size\":8,\"cells\":[7,7,3,0,0,0,0,0,7,0,3,0,0,0,2,0,0,0,3,0,2,2,2,0,7,7,0,1,1,3,3,0,7,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"stars\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},\"tray\":[null,{\"uid\":26,\"shapeId\":\"i2h\",\"hue\":6,\"cells\":[[0,0],[0,1]],\"rows\":1,\"cols\":2,\"star\":0},{\"uid\":27,\"shapeId\":\"o2\",\"hue\":5,\"cells\":[[0,0],[0,1],[1,0],[1,1]],\"rows\":2,\"cols\":2,\"star\":-1}],\"score\":242,\"combo\":3,\"sinceClear\":2,\"stars\":4,\"status\":\"playing\",\"stuck\":false,\"turn\":25,\"stats\":{\"placed\":25,\"cellsPlaced\":82,\"lines\":8,\"clears\":7,\"bestCombo\":3,\"maxLines\":2,\"stars\":5,\"swaps\":0,\"hints\":1,\"allClears\":0}},\"dateKey\":null,\"savedAt\":1797213600000}}"
+ },
+ "backupCode": "BRK1040RC3ZD0XXM9P0HM4HGC2RHC7M0S33H4F3GT69HCVC80CBHMB0KJ0R1SRRR6SX0K4R6SSMM67CADKMW6HHGDMMHAD3T821MC7GD0EBSA63MN5G6X6G2KMX6SH012VPJKH0S7C4F84WHGHCCC49PD3J9JGX012H96CKT23GSAXQWRC3R4R64Z6HME2ZA3WVHSAC3EWKTXAR220W6HMD0D9AJ3QSAD3CR6W1PBQ0R3430Z4SMDTK0XN1AGB6XZG1TEB4CGRFG4EDJ2V6AGJ8M64T6A48P9GN4C69GEAAV34V5NH4G24D0DMNRANHW9A5HT0G9S9BSD33B1V0SPKMD0CAC9X2VT6G6HVBAYRYFGVRKKX38T6WTJANC07HGCP0HNV1W0NPRRWSECF2KAH35W8YRW19AMH1JDXF551NK1R8V92RQ2XGKJ36J79QDHF0SPEK0R6D4CV94S9PK89MY98R436S221RT50ND087WYKHRYBNV2G571G0254X30FXABAG4NCG6EC890G08C604Q3N0GSN2239J4B1N0GRE7D66NG9QBAMC3H0774TCHB5TB26A2D006E212GMBSH12QD7DE0Y33HQ7WJHRY3HKX9GE7H8DEWA633HVTAG6634XWHWE7BH0EMT51159RT02KBC5E9J55JSSF8PA6H90R4AB4J8BWNM4338BP4A36GMQ21N439CKT1T51KMAKGP97D1WRD2D38HVC2N1139QW1C54M621HNT339GMRT6SJC8KB24SCSWB9030E9CDEG42KMBP85P738PCV0F01PH3J1D0CNKVTHT7369J0N0SC6R7BAMQ16KWTH52C773VPWPC4T0SHS79Q6CKC0P3ZC4JDG729JV2R0YCE6V1R0SCK40X5F2JCRC9HWV9DZX2GCKDSDS7T34PTVQ7S6M82V5QEYS25E1RDYSD5JSS5EQANWVKAGTEXM8GARSENDJ198MAD7J118T8C74294GJV704N3EBC00GH6H91Q93TCKQX69R9C38HJX8XZE1JVWNRE635WCV0831GSFAHW31P1031R73HA8V2EPPXV4H1XHJ9MYH4EQPSHK02PK81DYK94QAREG5K22T5X7BY5KT53HC6VMT54B4M3CT8PF8ZBN842PGS3MTN5HZ35NTXCQ7FDNTXEQFQ04N3AEQCE5TXKR53BQGW2TH7DQVDPW5Z5PVN0QER4S9F8ESV26J9PB00AH3MPNPSC38MQW0M262B78N4461HM5HV8K9C10H7JMSWTPRR5PT5H5P7T22XH8PMF53PRCHY46SXBRVZAZCNY8QWDQPDW0VVZ4W4ZVT8A2W9M3VBY2BE9MEJXRWGR61FHPWXPFXKM2WYE7PKTJP0N8WZSXKC18BNR6WSJWF2RQ1Q3CXJ511V0ZZ1FJCFZY0NFVAXHX4MCJ9Z8YBWEPRTGXECAZ8WF8B1AK3MEY6XDVGKEJ610XSYNDZ3KJXS8JTX7Y80WHRKTQGYWDHDB1MM1NNRBA8QEH2G5EZMSAQVSRD0P0F58YM3GM2643M605Q81T92TVCHNPSDAGE8353577HX8Q5J5R9G8FYG485G0TY88MM5B9BYBGJKR8YX31VE49CF3",
+ "expect": {
+  "settings": {
+   "sfx": false,
+   "music": true,
+   "haptics": true,
+   "theme": "night"
+  },
+  "records": {
+   "classic": {
+    "best": 22273,
+    "games": 4,
+    "totalScore": 62065,
+    "bestCombo": 27,
+    "maxLines": 3,
+    "lines": 929,
+    "allClears": 0
+   },
+   "daily": {
+    "2026-12-10": {
+     "best": 11517,
+     "plays": 1
+    },
+    "2026-12-11": {
+     "best": 15108,
+     "plays": 1
+    },
+    "2026-12-12": {
+     "best": 15074,
+     "plays": 1
+    }
+   },
+   "dayStreak": 3,
+   "lastDailyKey": "2026-12-12"
+  },
+  "unlocked": [
+   "first-clear",
+   "first-combo",
+   "first-star",
+   "switcheroo",
+   "bright-idea",
+   "daily-first",
+   "hat-trick",
+   "combo-5",
+   "combo-10",
+   "escape",
+   "score-1k",
+   "score-5k",
+   "score-10k",
+   "pocketful",
+   "star-jar",
+   "swap-shop",
+   "line-machine",
+   "streak-3"
+  ],
+  "save": {
+   "game": {
+    "v": 1,
+    "mode": "classic",
+    "seed": 777,
+    "rng": 2384308463,
+    "nextUid": 28,
+    "board": {
+     "size": 8,
+     "cells": [
+      7,
+      7,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      7,
+      0,
+      3,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      3,
+      0,
+      2,
+      2,
+      2,
+      0,
+      7,
+      7,
+      0,
+      1,
+      1,
+      3,
+      3,
+      0,
+      7,
+      7,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "stars": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "tray": [
+     null,
+     {
+      "uid": 26,
+      "shapeId": "i2h",
+      "hue": 6,
+      "cells": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ]
+      ],
+      "rows": 1,
+      "cols": 2,
+      "star": 0
+     },
+     {
+      "uid": 27,
+      "shapeId": "o2",
+      "hue": 5,
+      "cells": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ],
+      "rows": 2,
+      "cols": 2,
+      "star": -1
+     }
+    ],
+    "score": 242,
+    "combo": 3,
+    "sinceClear": 2,
+    "stars": 4,
+    "status": "playing",
+    "stuck": false,
+    "turn": 25,
+    "stats": {
+     "placed": 25,
+     "cellsPlaced": 82,
+     "lines": 8,
+     "clears": 7,
+     "bestCombo": 3,
+     "maxLines": 2,
+     "stars": 5,
+     "swaps": 0,
+     "hints": 1,
+     "allClears": 0
+    }
+   },
+   "dateKey": null,
+   "savedAt": 1797213600000
+  }
+ }
+}

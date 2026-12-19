@@ -63,6 +63,10 @@ export function fakeIndexedDB() {
       return db ? db.stores.get(storeName) : undefined;
     },
     wipe() { dbs.clear(); },
+    /** Fill a database as an earlier session left it (`entries`: key → stored value). */
+    seed(entries, name = 'brickle', storeName = 'kv') {
+      dbs.set(name, { version: 1, stores: new Map([[storeName, new Map(Object.entries(entries))]]) });
+    },
     /** Release opens that were held by hangOpen. */
     release() {
       fake.hangOpen = false;
@@ -169,10 +173,10 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** A plausible serialized game (core's shape is opaque to meta). */
 export function fakeGame(score = 0, turn = 0) {
   return {
-    v: 1, mode: 'classic', seed: 12345, score, turn, combo: 0, sinceClear: 0, stars: 2, status: 'playing',
-    board: { size: 8, cells: Array.from({ length: 64 }, (_, i) => (i * 7 + turn) % 5 === 0 ? (i % 7) + 1 : 0), stars: new Array(64).fill(0) },
-    tray: [{ uid: 1, shapeId: 'L3', hue: 2, cells: [[0, 0], [1, 0], [1, 1]], rows: 2, cols: 2, star: -1 }, null, null],
+    v: 2, mode: 'classic', seed: 12345, score, turn, combo: 0, sinceClear: 0, status: 'playing',
+    board: { size: 8, cells: Array.from({ length: 64 }, (_, i) => (i * 7 + turn) % 5 === 0 ? (i % 7) + 1 : 0) },
+    tray: [{ uid: 1, shapeId: 'L3', hue: 2, cells: [[0, 0], [1, 0], [1, 1]], rows: 2, cols: 2 }, null, null],
     rng: 987654321,
-    stats: { placed: turn, cellsPlaced: turn * 3, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 },
+    stats: { placed: turn, cellsPlaced: turn * 3, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, allClears: 0 },
   };
 }

@@ -1,12 +1,10 @@
 // Compact 8×8 bitboards for the AI search. A board is two int32 halves:
 //   lo = rows 0..3, hi = rows 4..7; bit ((row & 3) * 8 + col) of the half is set when the cell is
 //   filled. This keeps canPlace / line detection / clearing at a handful of bit operations, so the
-//   look-ahead can afford thousands of placements per hint.
+//   look-ahead can afford thousands of placements per move.
 // The AI assumes BOARD_SIZE === 8 (the contract fixes it); toBits throws otherwise.
 
 /** @typedef {{ lo: number, hi: number }} Bits */
-
-export const ROW_BYTES = 0xff;
 
 /** Number of set bits in a 32-bit int. */
 export function popcount(x) {
@@ -15,7 +13,7 @@ export function popcount(x) {
   return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
 }
 
-/** Board.cells (or Board.stars) → { lo, hi } bit halves of the non-zero cells. */
+/** Board.cells → { lo, hi } bit halves of the non-zero cells. */
 export function arrayToBits(arr, size = 8) {
   if (size !== 8 || !arr || arr.length !== 64) throw new Error('ai: expects an 8×8 board');
   let lo = 0;

@@ -11,7 +11,7 @@
 //   --games N        games per policy (default 200)
 //   --policy P       random | casual | greedy | bot | all, or a comma list (default all)
 //                    random = any legal move; casual = a sloppy human stand-in; greedy = best
-//                    move without look-ahead; bot = the Hint search plus a Swap policy
+//                    move without look-ahead; bot = the look-ahead search in tools/ai
 //   --seed S         first game seed; game k uses seed S + k (default 1)
 //   --max-turns T    stop a game after T placements and count it as "capped" (default 2000)
 //   --no-check       skip the invariant checks (faster)
@@ -22,82 +22,50 @@
 
 import { pathToFileURL } from 'node:url';
 import {
-  Game, SWAP_COST, MAX_STARS, COMBO_WINDOW, COMBO_CAP, ALL_CLEAR_BONUS, TRAY_SIZE, createRng,
-  fitsAnywhere, validPlacements, findClears,
+  Game, COMBO_WINDOW, ALL_CLEAR_BONUS, TRAY_SIZE, createRng, fitsAnywhere, validPlacements, findClears,
 } from '../js/core/index.js';
-import { analyze, rankMoves, traySolvable } from '../js/ai/index.js';
+import { STRICT_TURNS } from '../js/core/generator.js';
+import { bestMove, rankMoves, traySolvable } from './ai/index.js';
 
 // ---------------------------------------------------------------------------------------------
-// Policies. Each returns { type: 'place', trayIndex, row, col } or { type: 'swap', trayIndex }.
+// Policies. Each is called only while a tray piece fits and returns { trayIndex, row, col }.
 
-function biggestPiece(tray, among) {
-  let best = -1;
-  let size = -1;
-  for (let i = 0; i < tray.length; i++) {
-    const p = tray[i];
-    if (!p || (among && !among.includes(i))) continue;
-    if (p.cells.length > size) {
-      size = p.cells.length;
-      best = i;
-    }
-  }
-  return best;
-}
+const toAction = (m) => ({ trayIndex: m.trayIndex, row: m.row, col: m.col });
 
 export const POLICIES = {
-  /** Uniformly random legal move; when stuck, swaps a random piece. */
+  /** Uniformly random legal move. */
   random: (rngSeed) => {
     const rng = createRng(rngSeed);
     return (state) => {
-      if (state.stuck) {
-        const slots = state.tray.map((p, i) => (p ? i : -1)).filter((i) => i >= 0);
-        return { type: 'swap', trayIndex: slots[rng.int(slots.length)] };
-      }
       const moves = [];
       state.tray.forEach((p, i) => {
         if (p) for (const [row, col] of validPlacements(state.board, p)) moves.push({ trayIndex: i, row, col });
       });
-      return { type: 'place', ...moves[rng.int(moves.length)] };
+      return moves[rng.int(moves.length)];
     };
   },
-  /** Best static move, no look-ahead; when stuck, swaps the biggest piece. */
-  greedy: () => (state) => {
-    if (state.stuck) return { type: 'swap', trayIndex: biggestPiece(state.tray) };
-    const m = rankMoves(state, { lookahead: false })[0];
-    return { type: 'place', trayIndex: m.trayIndex, row: m.row, col: m.col };
-  },
+  /** Best static move, no look-ahead. */
+  greedy: () => (state) => toAction(rankMoves(state, { lookahead: false })[0]),
   /**
    * A stand-in for a casual human: usually one of the 4 best-looking spots (no look-ahead),
-   * sometimes (15%) any legal move; when stuck, swaps the biggest piece.
+   * sometimes (15%) any legal move.
    */
   casual: (rngSeed) => {
     const rng = createRng(rngSeed);
     return (state) => {
-      if (state.stuck) return { type: 'swap', trayIndex: biggestPiece(state.tray) };
       const moves = rankMoves(state, { lookahead: false });
       const m = rng.next() < 0.15 ? moves[rng.int(moves.length)] : moves[rng.int(Math.min(4, moves.length))];
-      return { type: 'place', trayIndex: m.trayIndex, row: m.row, col: m.col };
+      return toAction(m);
     };
   },
-  /**
-   * The Hint search. Swap policy: when stuck, swap the biggest piece; when the best line still
-   * strands a piece and stars allow it, swap that piece before it costs the game.
-   */
-  bot: () => (state) => {
-    if (state.stuck) return { type: 'swap', trayIndex: biggestPiece(state.tray) };
-    const a = analyze(state);
-    if (a.strandedTrayIndexes.length && state.stars >= SWAP_COST) {
-      return { type: 'swap', trayIndex: biggestPiece(state.tray, a.strandedTrayIndexes) };
-    }
-    const m = a.moves[0];
-    return { type: 'place', trayIndex: m.trayIndex, row: m.row, col: m.col };
-  },
+  /** The look-ahead search over the whole tray. */
+  bot: () => (state) => toAction(bestMove(state)),
 };
 
 // ---------------------------------------------------------------------------------------------
 // Invariant checks.
 
-const ORDER = /^placed (cleared (stars )?(allClear )?|comboLost )?score (trayRefilled )?(stuck |gameOver )?$/;
+const ORDER = /^placed (cleared (allClear )?|comboLost )?score (trayRefilled )?(gameOver )?$/;
 
 export class Violations {
   constructor(limit = 20) {
@@ -114,19 +82,14 @@ export class Violations {
 export function snapshot(s) {
   return {
     board: s.board, tray: s.tray, score: s.score, combo: s.combo, sinceClear: s.sinceClear,
-    stars: s.stars, status: s.status, stuck: s.stuck, turn: s.turn, stats: { ...s.stats },
+    status: s.status, turn: s.turn, stats: { ...s.stats },
   };
 }
 
 /** Our own resolution of a placement, independent of the engine. */
 function expectPlacement(board, piece, row, col) {
   const cells = board.cells.slice();
-  const stars = board.stars.slice();
-  piece.cells.forEach(([r, c], i) => {
-    const idx = (row + r) * 8 + (col + c);
-    cells[idx] = piece.hue;
-    stars[idx] = i === piece.star ? 1 : 0;
-  });
+  for (const [r, c] of piece.cells) cells[(row + r) * 8 + (col + c)] = piece.hue;
   const rows = [];
   const cols = [];
   for (let r = 0; r < 8; r++) if ([0, 1, 2, 3, 4, 5, 6, 7].every((c) => cells[r * 8 + c])) rows.push(r);
@@ -134,13 +97,12 @@ function expectPlacement(board, piece, row, col) {
   const clearedIdx = new Set();
   for (const r of rows) for (let c = 0; c < 8; c++) clearedIdx.add(r * 8 + c);
   for (const c of cols) for (let r = 0; r < 8; r++) clearedIdx.add(r * 8 + c);
-  let starCount = 0;
+  const clearedHues = new Map();
   for (const i of clearedIdx) {
-    if (stars[i]) starCount++;
+    clearedHues.set(i, cells[i]);
     cells[i] = 0;
-    stars[i] = 0;
   }
-  return { cells, stars, rows, cols, clearedCount: clearedIdx.size, starCount };
+  return { cells, rows, cols, clearedHues };
 }
 
 export function checkPlace(v, ctx, game, before, action, events) {
@@ -164,7 +126,6 @@ export function checkPlace(v, ctx, game, before, action, events) {
   const cleared = by('cleared');
   let delta = placed.points;
   let combo = before.combo;
-  let stars = before.stars;
   if (lines > 0) {
     combo += 1;
     if (!cleared) v.add(ctx, `expected a clear of ${lines} lines`);
@@ -172,19 +133,18 @@ export function checkPlace(v, ctx, game, before, action, events) {
       if (JSON.stringify(cleared.rows) !== JSON.stringify(exp.rows) || JSON.stringify(cleared.cols) !== JSON.stringify(exp.cols)) v.add(ctx, 'cleared rows/cols wrong');
       if (cleared.lines !== lines) v.add(ctx, 'cleared.lines wrong');
       if (cleared.combo !== combo) v.add(ctx, `cleared.combo ${cleared.combo}, expected ${combo}`);
-      if (cleared.points !== 10 * lines * lines * Math.min(combo, COMBO_CAP)) v.add(ctx, 'cleared.points wrong');
-      if (cleared.cells.length !== exp.clearedCount) v.add(ctx, `cleared.cells ${cleared.cells.length} != ${exp.clearedCount}`);
+      if (cleared.points !== 10 * lines * lines * combo) v.add(ctx, 'cleared.points wrong');
+      if (cleared.cells.length !== exp.clearedHues.size) v.add(ctx, `cleared.cells ${cleared.cells.length} != ${exp.clearedHues.size}`);
       const keys = new Set(cleared.cells.map((c) => c.row * 8 + c.col));
       if (keys.size !== cleared.cells.length) v.add(ctx, 'cleared.cells has duplicates');
+      for (const c of cleared.cells) {
+        if (Object.keys(c).join() !== 'row,col,hue' || exp.clearedHues.get(c.row * 8 + c.col) !== c.hue) {
+          v.add(ctx, `cleared cell ${JSON.stringify(c)}`);
+          break;
+        }
+      }
       delta += cleared.points;
     }
-    const st = by('stars');
-    if (exp.starCount > 0) {
-      const gained = Math.min(exp.starCount, MAX_STARS - before.stars);
-      stars += gained;
-      if (!st) v.add(ctx, 'missing stars event');
-      else if (st.collected !== exp.starCount || st.gained !== gained || st.total !== stars) v.add(ctx, `stars event ${JSON.stringify(st)}`);
-    } else if (st) v.add(ctx, 'unexpected stars event');
     const empty = exp.cells.every((x) => x === 0);
     const ac = by('allClear');
     if (empty !== !!ac) v.add(ctx, 'allClear mismatch');
@@ -205,12 +165,11 @@ export function checkPlace(v, ctx, game, before, action, events) {
   if (sc.score !== before.score + delta || s.score !== sc.score) v.add(ctx, 'score total inconsistent');
   if (s.combo !== combo) v.add(ctx, `state.combo ${s.combo}, expected ${combo}`);
   if (s.sinceClear !== (lines > 0 ? 0 : before.sinceClear + 1)) v.add(ctx, 'sinceClear');
-  if (s.stars !== stars) v.add(ctx, `state.stars ${s.stars}, expected ${stars}`);
   if (s.turn !== before.turn + 1) v.add(ctx, 'turn');
   if (s.stats.placed !== before.stats.placed + 1 || s.stats.lines !== before.stats.lines + lines) v.add(ctx, 'stats');
 
   if (s.board === before.board) v.add(ctx, 'board object reused');
-  if (JSON.stringify(s.board.cells) !== JSON.stringify(exp.cells) || JSON.stringify(s.board.stars) !== JSON.stringify(exp.stars)) v.add(ctx, 'board differs from expected');
+  if (JSON.stringify(s.board.cells) !== JSON.stringify(exp.cells)) v.add(ctx, 'board differs from expected');
   const full = findClears(s.board);
   if (full.rows.length || full.cols.length) v.add(ctx, 'a full line is left on the board');
 
@@ -227,28 +186,10 @@ export function checkPlace(v, ctx, game, before, action, events) {
     if (s.tray.some((p, i) => p !== emptied[i])) v.add(ctx, 'tray slot not emptied correctly');
   }
   const anyFits = s.tray.some((p) => p && fitsAnywhere(s.board, p));
-  const stuck = by('stuck');
   const over = by('gameOver');
   if (anyFits) {
-    if (stuck || over || s.stuck || s.status !== 'playing') v.add(ctx, 'stuck/over while a piece fits');
-  } else if (s.stars >= SWAP_COST) {
-    if (!stuck || !s.stuck || s.status !== 'playing') v.add(ctx, 'should be stuck');
-  } else if (!over || s.status !== 'over' || over.score !== s.score) v.add(ctx, 'should be game over');
-}
-
-function checkSwap(v, ctx, game, before, action, events) {
-  const s = game.state;
-  if (events.length !== 1 || events[0].type !== 'swap') {
-    v.add(ctx, `swap events ${events.map((e) => e.type).join(',')}`);
-    return;
-  }
-  const e = events[0];
-  if (e.trayIndex !== action.trayIndex || e.oldPiece !== before.tray[action.trayIndex]) v.add(ctx, 'swap.oldPiece/trayIndex');
-  if (e.stars !== before.stars - SWAP_COST || s.stars !== e.stars) v.add(ctx, 'swap.stars');
-  if (s.tray[action.trayIndex] !== e.newPiece) v.add(ctx, 'swap.newPiece not in tray');
-  if (!fitsAnywhere(s.board, e.newPiece)) v.add(ctx, 'rescue piece does not fit');
-  if (s.stuck) v.add(ctx, 'still stuck after swap');
-  if (s.stats.swaps !== before.stats.swaps + 1) v.add(ctx, 'stats.swaps');
+    if (over || s.status !== 'playing') v.add(ctx, 'over while a piece fits');
+  } else if (!over || s.status !== 'over' || over.score !== s.score || over.stats !== s.stats) v.add(ctx, 'should be game over');
 }
 
 const serial = (g) => JSON.stringify(g.serialize());
@@ -270,14 +211,19 @@ export function runGame(policyName, seed, opts = {}) {
   const state = game.state;
   const rec = {
     seed, score: 0, turns: 0, trays: 0, ended: 'over', linesPerClear: [], combos: [],
-    stars: 0, swaps: 0, stuck: 0, allClears: 0, trayFits: [0, 0, 0, 0], traySolvable: [0, 0, 0],
+    allClears: 0, trayFits: [0, 0, 0, 0], traySolvable: [0, 0, 0],
   };
+  // The generator's fairness contract: every dealt tray can be placed completely in some order,
+  // except that from STRICT_TURNS on a tray may instead be one whose pieces all fit as dealt.
   const noteTray = (tray) => {
     rec.trays++;
     const fits = tray.filter((p) => p && fitsAnywhere(state.board, p)).length;
     rec.trayFits[fits]++;
     const ok = traySolvable(state.board, tray);
     rec.traySolvable[ok === true ? 0 : ok === false ? 1 : 2]++;
+    if (check && ok === false && (state.turn < STRICT_TURNS || fits < tray.length)) {
+      v.add(`${policyName} seed ${seed} turn ${state.turn}`, `unfair tray dealt: ${tray.map((p) => p.shapeId)} (${fits} fit)`);
+    }
   };
   noteTray(state.tray);
 
@@ -316,23 +262,16 @@ export function runGame(policyName, seed, opts = {}) {
 
     const before = snapshot(state);
     const action = decide(state);
-    const events = action.type === 'swap'
-      ? game.swap(action.trayIndex)
-      : game.place(action.trayIndex, action.row, action.col);
+    const events = game.place(action.trayIndex, action.row, action.col);
     if (game.state !== state) v.add(ctx, 'state identity changed');
     if (lastEvents !== events) v.add(ctx, 'subscriber did not get the returned events array');
     if (events[0] && events[0].type === 'invalid') {
       v.add(ctx, `policy action rejected: ${JSON.stringify(events[0])} for ${JSON.stringify(action)}`);
       break;
     }
-    if (check) {
-      if (action.type === 'swap') checkSwap(v, ctx, game, before, action, events);
-      else checkPlace(v, ctx, game, before, action, events);
-    }
+    if (check) checkPlace(v, ctx, game, before, action, events);
     if (twin) {
-      const tev = action.type === 'swap'
-        ? twin.swap(action.trayIndex)
-        : twin.place(action.trayIndex, action.row, action.col);
+      const tev = twin.place(action.trayIndex, action.row, action.col);
       if (JSON.stringify(tev) !== JSON.stringify(events) || serial(twin) !== serial(game)) {
         v.add(ctx, 'deserialized game diverged from the original');
         twin = null;
@@ -342,7 +281,6 @@ export function runGame(policyName, seed, opts = {}) {
     for (const e of events) {
       if (e.type === 'cleared') rec.linesPerClear.push(e.lines);
       else if (e.type === 'comboLost') rec.combos.push(e.previous);
-      else if (e.type === 'stuck') rec.stuck++;
       else if (e.type === 'trayRefilled') noteTray(e.tray);
     }
   }
@@ -350,8 +288,6 @@ export function runGame(policyName, seed, opts = {}) {
   if (state.combo > 0) rec.combos.push(state.combo);
   rec.score = state.score;
   rec.turns = state.turn;
-  rec.stars = state.stats.stars;
-  rec.swaps = state.stats.swaps;
   rec.allClears = state.stats.allClears;
   rec.bestCombo = state.stats.bestCombo;
   if (check) {
@@ -415,11 +351,7 @@ export function runBatch(policyName, { games = 200, seed = 1, maxTurns = 2000, c
     linesPerClear: { buckets: ['1', '2', '3', '4+'], counts: histogram(lines, [[1, 1], [2, 2], [3, 3], [4, 99]]) },
     comboLength: { buckets: ['1', '2', '3-4', '5-9', '10-19', '20+'], counts: histogram(combos, [[1, 1], [2, 2], [3, 4], [5, 9], [10, 19], [20, 1e9]]) },
     bestCombo: dist(recs.map((r) => r.bestCombo)),
-    stars: dist(recs.map((r) => r.stars)),
-    swaps: dist(recs.map((r) => r.swaps)),
     allClears: sum((r) => r.allClears),
-    gamesStuck: recs.filter((r) => r.stuck > 0).length,
-    stuckEvents: sum((r) => r.stuck),
     trays,
     trayFits: [0, 1, 2, 3].map((k) => sum((r) => r.trayFits[k])),
     traySolvable: { yes: sum((r) => r.traySolvable[0]), no: sum((r) => r.traySolvable[1]), unknown: sum((r) => r.traySolvable[2]) },
@@ -459,11 +391,6 @@ export function formatReport(results, { maxTurns }) {
   histRows('lines per clear', 'linesPerClear');
   histRows('combo lengths (clears in one combo)', 'comboLength');
   dist5('best combo per game', 'bestCombo', 1);
-  dist5('stars earned per game', 'stars', 1);
-  dist5('swaps used per game', 'swaps', 1);
-  section('stuck (nothing fits, Swap affordable)');
-  add('  games that hit it', (r) => pct(r.gamesStuck, r.games));
-  add('  times in total', (r) => String(r.stuckEvents));
   section('freshly dealt trays: pieces that fit');
   for (let k = 0; k <= 3; k++) add(`  ${k} of 3`, (r) => pct(r.trayFits[k], r.trays));
   add('  all 3, in some order', (r) => pct(r.traySolvable.yes, r.trays));

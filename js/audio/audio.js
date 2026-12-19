@@ -26,8 +26,8 @@ const BAKE_DELAY_MS = 120;
 /** Pre-rendering happens before any AudioContext exists (no gesture needed), so at a fixed rate. */
 const BAKE_RATE = 48000;
 
-/** @typedef {'pickup'|'snap'|'place'|'invalid'|'clear'|'combo'|'allClear'|'star'|'swap'|'hint'
- *  |'stuck'|'gameOver'|'newBest'|'ui'|'deal'|'achievement'} SfxName */
+/** @typedef {'pickup'|'snap'|'place'|'invalid'|'clear'|'combo'|'allClear'|'gameOver'|'newBest'|'ui'
+ *  |'deal'|'achievement'} SfxName */
 
 export const DEFAULT_SETTINGS = Object.freeze({ sfx: true, music: false, haptics: true, volume: 0.8 });
 

@@ -2,7 +2,6 @@
 
 export const P_CHUNK = 0; // tumbling candy chip in a tile colour
 export const P_SPARKLE = 1; // four-point twinkle
-export const P_PUFF = 2; // soft round cloud (swap poof)
 
 /**
  * @param {number} cap
@@ -46,7 +45,7 @@ export function createParticles(cap = 260) {
       kind[i] = k; color[i] = colorIndex;
       return true;
     },
-    /** dt in ms. Dead particles are swap-removed. */
+    /** dt in ms. A dead particle's slot is filled with the last live one. */
     update(dt) {
       const s = dt / 1000;
       for (let i = 0; i < count; ) {
@@ -57,12 +56,7 @@ export function createParticles(cap = 260) {
           continue;
         }
         vy[i] += grav[i] * s;
-        if (kind[i] === P_PUFF) {
-          vx[i] *= 1 - Math.min(1, 4 * s);
-          vy[i] *= 1 - Math.min(1, 4 * s);
-        } else {
-          vx[i] *= 1 - Math.min(1, 0.8 * s);
-        }
+        vx[i] *= 1 - Math.min(1, 0.8 * s);
         x[i] += vx[i] * s;
         y[i] += vy[i] * s;
         rot[i] += vrot[i] * s;
@@ -79,7 +73,7 @@ export function createParticles(cap = 260) {
       for (let i = 0; i < count; i++) {
         const k = kind[i];
         // Largest extent each kind is drawn at (see draw), plus a pixel of antialiasing.
-        const r = (k === P_PUFF ? size[i] * 1.6 : k === P_SPARKLE ? size[i] : size[i] * 0.72) * dpr + 2;
+        const r = (k === P_SPARKLE ? size[i] : size[i] * 0.72) * dpr + 2;
         grid.mark(x[i] * dpr - r, y[i] * dpr - r, r * 2, r * 2);
       }
     },
@@ -96,21 +90,12 @@ export function createParticles(cap = 260) {
       let lastColor = -1;
       for (let i = 0; i < count; i++) {
         const k = kind[i];
-        const ext = (k === P_PUFF ? size[i] * 1.6 : k === P_SPARKLE ? size[i] : size[i] * 0.72) + 2 / dpr;
+        const ext = (k === P_SPARKLE ? size[i] : size[i] * 0.72) + 2 / dpr;
         if (x[i] + ext < cx0 || x[i] - ext > cx1 || y[i] + ext < cy0 || y[i] - ext > cy1) continue;
         const t = life[i] / maxLife[i]; // 1 → 0
         if (color[i] !== lastColor) {
           lastColor = color[i];
           ctx.fillStyle = palette[lastColor] || '#fff';
-        }
-        if (k === P_PUFF) {
-          ctx.globalAlpha = 0.55 * t;
-          const r = size[i] * (1.6 - t * 0.6);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.beginPath();
-          ctx.arc(x[i], y[i], r, 0, Math.PI * 2);
-          ctx.fill();
-          continue;
         }
         ctx.globalAlpha = t < 0.4 ? t / 0.4 : 1;
         const sz = size[i] * (k === P_SPARKLE ? 0.6 + 0.4 * Math.sin(t * Math.PI) : 0.45 + 0.55 * t);

@@ -286,7 +286,6 @@ describe('pointer helpers', () => {
     assert.ok(isTap(0, 0));
     assert.ok(isTap(8, 8));
     assert.ok(!isTap(10, 10));
-    assert.ok(isTap(20, 0, 28));
   });
   test('clientToCanvas subtracts the rect and corrects CSS scaling', () => {
     const rect = { left: 10, top: 20, width: 200, height: 300 };

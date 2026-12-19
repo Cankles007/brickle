@@ -95,7 +95,7 @@ function showLatency() {
 }
 setInterval(showLatency, 500);
 
-const params = () => ({ lines: +$('lines').value, combo: +$('combo').value, count: 2, cells: 4, valid: true });
+const params = () => ({ lines: +$('lines').value, combo: +$('combo').value, cells: 4, valid: true });
 for (const [id, key] of [['volume', 'volume'], ['lines'], ['combo']]) {
   $(id).addEventListener('input', () => {
     $(id + 'Out').textContent = id === 'volume' ? (+$(id).value).toFixed(2) : $(id).value;
@@ -125,7 +125,6 @@ function burstEvents(combo = 5) {
   return [
     { type: 'placed', trayIndex: 0, piece: null, row: 0, col: 0, cells: [[0,0],[0,1],[1,0],[1,1],[2,2]], points: 5 },
     { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, cells: [], points: 800, combo },
-    { type: 'stars', collected: 3, gained: 3, total: 6, cells: [] },
     { type: 'allClear', points: 300 },
     { type: 'score', score: 4000, delta: 1105 },
     { type: 'trayRefilled', tray: [] },
@@ -165,8 +164,7 @@ $('tenClears').addEventListener('click', async () => {
     for (let k = 0; k < 3; k++) { await sleep(55); audio.play('snap'); }
     await sleep(80);
     const lines = i % 4 === 3 ? 2 : 1;
-    audio.handleEvents([piece(4), { type: 'cleared', rows: [0], cols: lines > 1 ? [0] : [], lines, cells: [], points: 10, combo: i + 1 },
-      ...(i === 6 ? [{ type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }] : [])]);
+    audio.handleEvents([piece(4), { type: 'cleared', rows: [0], cols: lines > 1 ? [0] : [], lines, cells: [], points: 10, combo: i + 1 }]);
   }
 });
 /** A quick drag across the board (a snap every 30–45 ms), then a drop. */
@@ -329,9 +327,10 @@ const BURST_SECONDS = 4;
 async function renderReport() {
   const rows = [];
   const variants = [
-    ...SFX_NAMES.map((n) => [n, { lines: 1, combo: 1, count: 1, cells: 4 }]),
+    ...SFX_NAMES.map((n) => [n, { lines: 1, combo: 1, cells: 4 }]),
     ['clear', { lines: 4, combo: 1 }], ['clear', { lines: 2, combo: 8 }], ['clear', { lines: 6, combo: 14 }],
-    ['combo', { combo: 12 }], ['star', { count: 4 }], ['place', { cells: 9 }], ['snap', { valid: false }],
+    ['clear', { lines: 4, combo: 500 }], ['combo', { combo: 12 }], ['combo', { combo: 500 }],
+    ['place', { cells: 9 }], ['snap', { valid: false }],
   ];
   for (const [name, p] of variants) {
     const max = SOUNDS[name].maxDur;
@@ -355,16 +354,16 @@ async function renderReport() {
   };
   const b = await render(BURST_SECONDS, burst);
   const bRaw = await render(BURST_SECONDS, burst, { dynamics: false });
-  rows.push({ name: 'BURST 4 lines+combo5+3★+allClear+achv+newBest', maxDur: 1.6, rawPeak: analyze(bRaw.data).peak,
+  rows.push({ name: 'BURST 4 lines+combo5+allClear+achv+newBest', maxDur: 1.6, rawPeak: analyze(bRaw.data).peak,
     peakVoices: b.peakVoices, ...analyze(b.data), data: b.data });
   // One move of each kind on its own: how long after the move does anything still chime?
   for (const [label, evs, extra] of [
     ['MOVE clear 1 line', [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2]] }, { type: 'cleared', rows: [0], cols: [], lines: 1, combo: 1 }]],
     ['MOVE clear 2 lines combo 3', [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2]] }, { type: 'cleared', rows: [0], cols: [0], lines: 2, combo: 3 }]],
-    ['MOVE 4 lines combo 6 + 3★', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, combo: 6 },
-      { type: 'stars', collected: 3, gained: 3, total: 3, cells: [] }]],
-    ['MOVE allClear (2 lines c5, 2★) + achievement', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0], cols: [0], lines: 2, combo: 5 },
-      { type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }, { type: 'allClear', points: 300 }], 'achievement'],
+    ['MOVE 4 lines combo 6', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, combo: 6 }]],
+    ['MOVE 4 lines combo 500', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, combo: 500 }]],
+    ['MOVE allClear (2 lines c5) + achievement', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0], cols: [0], lines: 2, combo: 5 },
+      { type: 'allClear', points: 300 }], 'achievement'],
   ]) {
     const r = await render(PRE + 1.5, (e) => { playMove(e, evs, PRE); if (extra) playOne(e, extra, {}, PRE); });
     const m = analyze(r.data);
@@ -377,8 +376,7 @@ async function renderReport() {
       const t = PRE + i * GAP;
       for (let k = 3; k >= 1; k--) if (i > 0) { simNow = t - k * 0.045; playOne(e, 'snap', {}, t - k * 0.045); }
       playMove(e, [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2], [0, 3]] },
-        { type: 'cleared', rows: [0], cols: i % 3 === 2 ? [0] : [], lines: i % 3 === 2 ? 2 : 1, combo: i + 1 },
-        ...(i === 6 ? [{ type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }] : [])], t);
+        { type: 'cleared', rows: [0], cols: i % 3 === 2 ? [0] : [], lines: i % 3 === 2 ? 2 : 1, combo: i + 1 }], t);
     }
   });
   rows.push({ name: 'TEN MOVES in 3 s (+snaps)', maxDur: TEN * GAP + 0.6, rawPeak: NaN, peakVoices: ten.peakVoices,
