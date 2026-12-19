@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brickle audio lab</title>
+<style>
+  :root { --bg:#1B1426; --surface:#261C36; --surface-2:#32264A; --ink:#FFF6E9; --ink-soft:#B9A9CF;
+          --line:#3E3058; --accent:#FFB52E; --accent-ink:#2A1800; --ok:#3DDC97; --bad:#FF5D73; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; color: var(--ink-soft); font-weight: 600; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .06em; }
+  p.note { color: var(--ink-soft); margin: 0 0 12px; font-size: 13px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
+  button { font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line);
+           border-radius: 12px; min-height: 48px; padding: 8px 10px; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: translateY(1px); }
+  button.big { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 700; }
+  .controls { display:grid; grid-template-columns: 1fr; gap: 10px; background: var(--surface); padding: 12px;
+              border-radius: 14px; border: 1px solid var(--line); }
+  label { display:flex; align-items:center; gap:10px; }
+  label span.k { min-width: 92px; color: var(--ink-soft); }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  output { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  .row { display:flex; flex-wrap: wrap; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  td.ok { color: var(--ok); } td.bad { color: var(--bad); font-weight: 700; }
+  .scroll { overflow-x: auto; }
+  canvas { width: 100%; height: 90px; background: var(--surface); border-radius: 10px; display:block; }
+  #status { font-size: 12.5px; color: var(--ink-soft); min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Brickle audio lab</h1>
+  <p class="note">Soundboard for auditioning the synthesised SFX and music. Tap anything to unlock audio.
+     Use a phone speaker as well as headphones. Finger-tied sounds play from buffers pre-rendered at load;
+     reward phrases are laid out per move and the next move fades the previous one.</p>
+  <p class="note" id="latency">–</p>
+
+  <div class="controls">
+    <label><span class="k">Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" value="0.8"><output id="volumeOut">0.80</output></label>
+    <label><span class="k">Lines</span><input id="lines" type="range" min="1" max="6" step="1" value="1"><output id="linesOut">1</output></label>
+    <label><span class="k">Combo</span><input id="combo" type="range" min="1" max="14" step="1" value="1"><output id="comboOut">1</output></label>
+    <div class="row">
+      <label><input id="sfx" type="checkbox" checked> SFX</label>
+      <label><input id="haptics" type="checkbox" checked> Haptics</label>
+      <label><input id="music" type="checkbox"> Music</label>
+    </div>
+  </div>
+
+  <h2>Sounds</h2>
+  <div class="grid" id="pads"></div>
+
+  <h2>Rapid play (what a fast player hears)</h2>
+  <div class="row">
+    <button class="big" id="tenClears">Ten fast clears (3 s)</button>
+    <button class="big" id="dragSnaps">Drag with snaps → drop</button>
+    <button id="dragClear">Drag → clearing drop</button>
+    <button id="clearSpam">Clear every 120 ms ×12</button>
+  </div>
+  <h2>Sequences</h2>
+  <div class="row">
+    <button id="burst">Big burst</button>
+    <button id="ladder">Combo ladder 1→12</button>
+    <button id="drag">Slow drag + place</button>
+    <button id="spam">50 snaps, 25 ms apart</button>
+  </div>
+
+  <h2>Offline analysis</h2>
+  <div class="row"><button id="analyze">Render &amp; analyse all</button></div>
+  <div id="status"></div>
+  <canvas id="wave" width="1400" height="180"></canvas>
+  <div class="scroll"><table id="report"></table></div>
+</main>
+
+<script type="module">
+import { createAudio, SFX_NAMES, SOUNDS, planEvents, createEngine, createMusicGen, bakeFastBuffers, soundGroup }
+  from '../js/audio/index.js';
+
+const $ = (id) => document.getElementById(id);
+const settings = { sfx: true, music: false, haptics: true, volume: 0.8 };
+const audio = createAudio({ getSettings: () => settings });
+window.brickleAudio = audio;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function showLatency() {
+  const d = audio.debug();
+  const ms = (v) => (v == null ? '?' : (v * 1000).toFixed(1) + ' ms');
+  $('latency').textContent = `context ${d.state} · pre-rendered ${d.fastReady ? 'ready' : 'pending'} · `
+    + `device latency: base ${ms(d.baseLatency)}, output ${ms(d.outputLatency)} · voices ${d.voices}`;
+}
+setInterval(showLatency, 500);
+
+const params = () => ({ lines: +$('lines').value, combo: +$('combo').value, count: 2, cells: 4, valid: true });
+for (const [id, key] of [['volume', 'volume'], ['lines'], ['combo']]) {
+  $(id).addEventListener('input', () => {
+    $(id + 'Out').textContent = id === 'volume' ? (+$(id).value).toFixed(2) : $(id).value;
+    if (key) { settings[key] = +$(id).value; audio.refreshSettings(); }
+  });
+}
+for (const id of ['sfx', 'haptics', 'music']) {
+  $(id).addEventListener('change', () => {
+    settings[id] = $(id).checked;
+    audio.unlock();
+    if (id === 'music') audio.setMusic(settings.music);
+    audio.refreshSettings();
+  });
+}
+document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
+document.addEventListener('visibilitychange', () => (document.hidden ? audio.suspend() : audio.resume()));
+
+for (const name of SFX_NAMES) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.addEventListener('click', () => { audio.unlock(); audio.play(name, params()); });
+  $('pads').appendChild(b);
+}
+
+/** Worst-case move as the game would emit it (main.js then plays achievement / newBest itself). */
+function burstEvents(combo = 5) {
+  return [
+    { type: 'placed', trayIndex: 0, piece: null, row: 0, col: 0, cells: [[0,0],[0,1],[1,0],[1,1],[2,2]], points: 5 },
+    { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, cells: [], points: 800, combo },
+    { type: 'stars', collected: 3, gained: 3, total: 6, cells: [] },
+    { type: 'allClear', points: 300 },
+    { type: 'score', score: 4000, delta: 1105 },
+    { type: 'trayRefilled', tray: [] },
+  ];
+}
+$('burst').addEventListener('click', () => {
+  audio.unlock();
+  audio.handleEvents(burstEvents(+$('combo').value || 5));
+  audio.play('achievement');
+  audio.play('newBest');
+});
+$('ladder').addEventListener('click', async () => {
+  audio.unlock();
+  for (let c = 1; c <= 12; c++) {
+    audio.handleEvents([{ type: 'placed', cells: [[0,0],[0,1],[0,2]] }, { type: 'cleared', rows: [0], cols: [], lines: 1 + (c % 3 === 0 ? 1 : 0), cells: [], points: 10, combo: c }]);
+    await new Promise((r) => setTimeout(r, 900));
+  }
+});
+$('drag').addEventListener('click', async () => {
+  audio.unlock();
+  audio.play('pickup');
+  for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 120)); audio.play('snap', { valid: i !== 2 }); }
+  await new Promise((r) => setTimeout(r, 200));
+  audio.handleEvents([{ type: 'placed', cells: [[0,0],[0,1],[0,2],[1,0]] }, { type: 'score', score: 4, delta: 4 }]);
+});
+$('spam').addEventListener('click', async () => {
+  audio.unlock();
+  for (let i = 0; i < 50; i++) { audio.play('snap', { valid: true }); await new Promise((r) => setTimeout(r, 25)); }
+});
+
+const piece = (n) => ({ type: 'placed', cells: Array.from({ length: n }, (_, i) => [0, i]) });
+/** Ten clearing placements in three seconds, combo climbing, with a few snaps between, as a fast player plays. */
+$('tenClears').addEventListener('click', async () => {
+  audio.unlock();
+  for (let i = 0; i < 10; i++) {
+    audio.play('pickup');
+    for (let k = 0; k < 3; k++) { await sleep(55); audio.play('snap'); }
+    await sleep(80);
+    const lines = i % 4 === 3 ? 2 : 1;
+    audio.handleEvents([piece(4), { type: 'cleared', rows: [0], cols: lines > 1 ? [0] : [], lines, cells: [], points: 10, combo: i + 1 },
+      ...(i === 6 ? [{ type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }] : [])]);
+  }
+});
+/** A quick drag across the board (a snap every 30–45 ms), then a drop. */
+$('dragSnaps').addEventListener('click', async () => {
+  audio.unlock();
+  audio.play('pickup');
+  for (let i = 0; i < 14; i++) { await sleep(30 + (i % 3) * 7); audio.play('snap', { valid: i % 5 !== 4 }); }
+  await sleep(40);
+  audio.handleEvents([piece(4), { type: 'score', score: 4, delta: 4 }]);
+});
+$('dragClear').addEventListener('click', async () => {
+  audio.unlock();
+  audio.play('pickup');
+  for (let i = 0; i < 8; i++) { await sleep(40); audio.play('snap'); }
+  await sleep(30);
+  audio.handleEvents([piece(4), { type: 'cleared', rows: [0], cols: [0], lines: 2, cells: [], points: 40, combo: +$('combo').value || 3 }]);
+});
+$('clearSpam').addEventListener('click', async () => {
+  audio.unlock();
+  for (let i = 0; i < 12; i++) {
+    audio.handleEvents([piece(3), { type: 'cleared', rows: [0], cols: [], lines: 1, cells: [], points: 10, combo: 1 + i }]);
+    await sleep(120);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Offline rendering + objective analysis (also driven by tests/audio/verify-render.mjs).
+
+const SR = 48000;
+const PRE = 0.02; // seconds of silence before each sound so onset clicks are measurable
+
+function mulberry(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let fastBuffers = null;
+/** Simulated "now" (seconds) for the engine's snap rate limiter while everything is pre-scheduled. */
+let simNow = 0;
+async function render(seconds, fill, engineOpts = {}) {
+  if (!fastBuffers) fastBuffers = await bakeFastBuffers(OfflineAudioContext, SR);
+  const ctx = new OfflineAudioContext(1, Math.ceil(SR * seconds), SR);
+  simNow = 0;
+  const engine = createEngine(ctx, { random: mulberry(7), volume: 1, now: () => simNow * 1000, ...engineOpts });
+  if (engineOpts.fast !== false) engine.setFastBuffers(fastBuffers);
+  fill(engine, ctx);
+  const buf = await ctx.startRendering();
+  return { data: buf.getChannelData(0), peakVoices: engine.peakVoices() };
+}
+
+/** Exactly what audio.handleEvents does for one batch, at context time t. */
+function playMove(e, events, t) {
+  simNow = t;
+  const plan = planEvents(events);
+  const group = plan.move ? e.beginMove(t, plan.land, e.sfxBus, plan.gain) : null;
+  for (const s of plan.sounds) e.playSound(s.name, s.params, t + s.at, { group: s.group === 'move' ? group : null });
+  return plan;
+}
+/** What audio.play does (stand-alone flourishes join the current move). */
+function playOne(e, name, params, t) {
+  simNow = t;
+  if (soundGroup(name) === 'move') {
+    const cur = e.currentMove();
+    const join = cur && t - cur.t0 <= 0.25 && name !== 'clear';
+    const g = join ? cur : e.beginMove(t, 0);
+    e.playSound(name, params, join ? Math.max(t, cur.t0 + cur.land + 0.05) : t, { group: g });
+  } else {
+    e.playSound(name, params, t);
+  }
+}
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const ar = re[i + j], ai = im[i + j];
+        const br = re[i + j + len / 2] * cr - im[i + j + len / 2] * ci;
+        const bi = re[i + j + len / 2] * ci + im[i + j + len / 2] * cr;
+        re[i + j] = ar + br; im[i + j] = ai + bi;
+        re[i + j + len / 2] = ar - br; im[i + j + len / 2] = ai - bi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+
+/** Energy share per band, from Hann-windowed 2048-point frames. Also the worst 2048-frame HF share. */
+function bands(x) {
+  const N = 2048;
+  const acc = { low: 0, mid: 0, high: 0, total: 0 };
+  let worstHf = 0;
+  for (let off = 0; off + N <= x.length; off += N / 2) {
+    const re = new Float64Array(N), im = new Float64Array(N);
+    let frameE = 0;
+    for (let i = 0; i < N; i++) { const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)); re[i] = x[off + i] * w; frameE += re[i] * re[i]; }
+    if (frameE < 1e-7) continue;
+    fft(re, im);
+    let fl = 0, fm = 0, fh = 0, ft = 0;
+    for (let k = 1; k < N / 2; k++) {
+      const f = (k * SR) / N, e = re[k] * re[k] + im[k] * im[k];
+      ft += e;
+      if (f < 250) fl += e; else if (f > 6000) fh += e; else fm += e;
+    }
+    acc.low += fl; acc.mid += fm; acc.high += fh; acc.total += ft;
+    if (frameE > 1e-4) worstHf = Math.max(worstHf, fh / (ft || 1));
+  }
+  const t = acc.total || 1;
+  return { low: acc.low / t, mid: acc.mid / t, high: acc.high / t, worstHf };
+}
+
+function analyze(x, onset = PRE) {
+  let peak = 0, sum = 0, sumsq = 0, first = -1, last = -1, lastAudible = -1;
+  for (let i = 0; i < x.length; i++) {
+    const a = Math.abs(x[i]);
+    if (a > peak) peak = a;
+    sum += x[i];
+    if (a > 1e-5) { if (first < 0) first = i; last = i; }
+    if (a > 1e-3) lastAudible = i; // -60 dBFS
+  }
+  const on = Math.round(onset * SR);
+  let preMax = 0;
+  for (let i = 0; i < on - 2 && i < x.length; i++) preMax = Math.max(preMax, Math.abs(x[i]));
+  // Onset: largest |x| within 0.25 ms of the first non-silent sample (a click would jump straight up).
+  let onsetJump = 0;
+  for (let i = Math.max(0, first); i < first + 12 && i < x.length; i++) onsetJump = Math.max(onsetJump, Math.abs(x[i]));
+  // Tail: largest |x| in the final 5 ms of the rendered signal (should be ~0: no cut-off).
+  let tailMax = 0;
+  for (let i = Math.max(0, x.length - 240); i < x.length; i++) tailMax = Math.max(tailMax, Math.abs(x[i]));
+  // Mean of the active region (DC offset) and its RMS.
+  let aSum = 0, aN = 0;
+  for (let i = Math.max(0, first); i <= last; i++) { aSum += x[i]; sumsq += x[i] * x[i]; aN++; }
+  const rms = Math.sqrt(sumsq / Math.max(1, aN));
+  let d2 = 0;
+  for (let i = 2; i < x.length; i++) d2 = Math.max(d2, Math.abs(x[i] - 2 * x[i - 1] + x[i - 2]));
+  return {
+    d2: d2 / (peak || 1),
+    peak, peakDb: 20 * Math.log10(peak || 1e-12), rmsDb: 20 * Math.log10(rms || 1e-12),
+    dc: aSum / Math.max(1, aN), dur: lastAudible < 0 ? 0 : (lastAudible - on) / SR,
+    end: last < 0 ? 0 : (last - on) / SR, onsetJump, tailMax, preMax, ...bands(x),
+  };
+}
+
+const BURST_SECONDS = 4;
+
+/** All renders + metrics. Each SFX at volume 1, with lines=4 combo=3 where that matters. */
+async function renderReport() {
+  const rows = [];
+  const variants = [
+    ...SFX_NAMES.map((n) => [n, { lines: 1, combo: 1, count: 1, cells: 4 }]),
+    ['clear', { lines: 4, combo: 1 }], ['clear', { lines: 2, combo: 8 }], ['clear', { lines: 6, combo: 14 }],
+    ['combo', { combo: 12 }], ['star', { count: 4 }], ['place', { cells: 9 }], ['snap', { valid: false }],
+  ];
+  for (const [name, p] of variants) {
+    const max = SOUNDS[name].maxDur;
+    const seconds = PRE + max + 0.4;
+    const { data } = await render(seconds, (e) => e.playSound(name, p, PRE));
+    const raw = (await render(seconds, (e) => e.playSound(name, p, PRE), { dynamics: false })).data;
+    const m = analyze(data);
+    rows.push({ name: `${name} ${JSON.stringify(p).replace(/[{}"]/g, '')}`, maxDur: max, rawPeak: analyze(raw).peak, ...m, data });
+  }
+  // The live-synthesis fallback (before the pre-render is ready) for the finger-tied sounds.
+  for (const name of ['pickup', 'snap', 'place', 'invalid', 'clear']) {
+    const max = SOUNDS[name].maxDur;
+    const { data } = await render(PRE + max + 0.4, (e) => e.playSound(name, { lines: 2, combo: 3 }, PRE), { fast: false });
+    rows.push({ name: `${name} (live synth fallback)`, maxDur: max, rawPeak: NaN, ...analyze(data), data });
+  }
+  // Worst-case single move through the real plan + phrase, plus newBest and achievement right after.
+  const burst = (e) => {
+    playMove(e, burstEvents(5), PRE);
+    playOne(e, 'achievement', {}, PRE);
+    playOne(e, 'newBest', {}, PRE);
+  };
+  const b = await render(BURST_SECONDS, burst);
+  const bRaw = await render(BURST_SECONDS, burst, { dynamics: false });
+  rows.push({ name: 'BURST 4 lines+combo5+3★+allClear+achv+newBest', maxDur: 1.6, rawPeak: analyze(bRaw.data).peak,
+    peakVoices: b.peakVoices, ...analyze(b.data), data: b.data });
+  // One move of each kind on its own: how long after the move does anything still chime?
+  for (const [label, evs, extra] of [
+    ['MOVE clear 1 line', [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2]] }, { type: 'cleared', rows: [0], cols: [], lines: 1, combo: 1 }]],
+    ['MOVE clear 2 lines combo 3', [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2]] }, { type: 'cleared', rows: [0], cols: [0], lines: 2, combo: 3 }]],
+    ['MOVE 4 lines combo 6 + 3★', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0, 1], cols: [0, 1], lines: 4, combo: 6 },
+      { type: 'stars', collected: 3, gained: 3, total: 3, cells: [] }]],
+    ['MOVE allClear (2 lines c5, 2★) + achievement', [{ type: 'placed', cells: [[0, 0]] }, { type: 'cleared', rows: [0], cols: [0], lines: 2, combo: 5 },
+      { type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }, { type: 'allClear', points: 300 }], 'achievement'],
+  ]) {
+    const r = await render(PRE + 1.5, (e) => { playMove(e, evs, PRE); if (extra) playOne(e, extra, {}, PRE); });
+    const m = analyze(r.data);
+    rows.push({ name: label, maxDur: 0.8, rawPeak: NaN, tailLimit: label.includes('allClear') ? 0.65 : 0.55, ...m, data: r.data });
+  }
+  // Stress: ten clearing moves in three seconds, with snaps in between (as a fast player drags).
+  const TEN = 10, GAP = 0.3;
+  const ten = await render(PRE + TEN * GAP + 1.5, (e) => {
+    for (let i = 0; i < TEN; i++) {
+      const t = PRE + i * GAP;
+      for (let k = 3; k >= 1; k--) if (i > 0) { simNow = t - k * 0.045; playOne(e, 'snap', {}, t - k * 0.045); }
+      playMove(e, [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2], [0, 3]] },
+        { type: 'cleared', rows: [0], cols: i % 3 === 2 ? [0] : [], lines: i % 3 === 2 ? 2 : 1, combo: i + 1 },
+        ...(i === 6 ? [{ type: 'stars', collected: 2, gained: 2, total: 2, cells: [] }] : [])], t);
+    }
+  });
+  rows.push({ name: 'TEN MOVES in 3 s (+snaps)', maxDur: TEN * GAP + 0.6, rawPeak: NaN, peakVoices: ten.peakVoices,
+    lastMoveAt: PRE + (TEN - 1) * GAP, tailLimit: 0.55, ...analyze(ten.data), data: ten.data });
+  // Extreme: a clear every 100 ms for 3 s.
+  const spam = await render(PRE + 4.5, (e) => {
+    for (let i = 0; i < 30; i++) {
+      playMove(e, [{ type: 'placed', cells: [[0, 0], [0, 1], [0, 2]] }, { type: 'cleared', rows: [0], cols: [], lines: 1 + (i % 4), combo: 1 + i }],
+        PRE + i * 0.1);
+    }
+  });
+  rows.push({ name: 'SPAM 30 clearing moves, 100 ms apart', maxDur: 3.6, rawPeak: NaN, peakVoices: spam.peakVoices,
+    lastMoveAt: PRE + 2.9, tailLimit: 0.55, ...analyze(spam.data), data: spam.data });
+  // Voice stealing: clears with a cap of 6 voices, so old voices are faded out constantly.
+  const steal = await render(7, (e) => {
+    for (let i = 0; i < 30; i++) e.playSound('clear', { lines: 4, combo: 1 + (i % 9) }, PRE + i * 0.1);
+  }, { maxVoices: 6, fast: false });
+  rows.push({ name: 'STEAL 30 clears, voice cap 6', maxDur: 6.5, rawPeak: NaN, peakVoices: steal.peakVoices,
+    ...analyze(steal.data), data: steal.data });
+  // Music: 60 s of the generative loop at full volume (fade in fast for the measurement).
+  const music = await render(60, (e) => {
+    e.fadeMusic(true, 0.01);
+    const gen = createMusicGen(mulberry(3));
+    let t = PRE;
+    while (t < 52) { const bar = gen.nextBar(); e.playNotes(bar.notes, t, { bus: e.musicBus, cls: 0 }); t += bar.length; }
+  });
+  rows.push({ name: 'MUSIC 60s', maxDur: 60, rawPeak: NaN, ...analyze(music.data), data: music.data });
+  for (const r of rows) {
+    // Tail after a move (or the last move of a sequence): time until everything stays 40 dB under the peak.
+    const from = Math.round((r.lastMoveAt ?? PRE) * SR);
+    let last = -1;
+    for (let i = from; i < r.data.length; i++) if (Math.abs(r.data[i]) > r.peak * 0.01) last = i;
+    r.tail40 = last < 0 ? 0 : (last - from) / SR;
+  }
+  return rows;
+}
+
+function verdicts(r) {
+  const isMusic = r.name.startsWith('MUSIC');
+  return {
+    nonSilent: r.peak > 0.01,
+    noClip: r.peak < 0.99,
+    duration: isMusic || r.dur <= r.maxDur,
+    dc: Math.abs(r.dc) < 0.002,
+    onset: r.preMax === 0 && r.onsetJump < 0.05,
+    tail: r.tailMax < 1e-3,
+    moveTail: r.tailLimit === undefined || r.tail40 <= r.tailLimit,
+    band: r.mid >= 0.6,
+    hf: r.worstHf < 0.1,
+    click: r.d2 < 0.25,
+  };
+}
+
+function drawWave(data) {
+  const c = $('wave'), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#FFB52E';
+  g.beginPath();
+  const step = Math.max(1, Math.floor(data.length / c.width));
+  for (let x = 0; x < c.width; x++) {
+    let lo = 1, hi = -1;
+    for (let i = x * step; i < (x + 1) * step && i < data.length; i++) { lo = Math.min(lo, data[i]); hi = Math.max(hi, data[i]); }
+    g.moveTo(x, (1 - hi) * c.height / 2); g.lineTo(x, (1 - lo) * c.height / 2 + 1);
+  }
+  g.stroke();
+}
+
+async function runAnalysis() {
+  $('status').textContent = 'Rendering…';
+  const rows = await renderReport();
+  const t = $('report');
+  const f = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '–');
+  t.innerHTML = '<tr><th>sound</th><th>peak dB</th><th>raw pk</th><th>rms dB</th><th>dur s</th><th>max</th><th>−40 dB at</th><th>DC</th><th>onset</th><th>tail</th><th>&lt;250</th><th>mid</th><th>&gt;6k</th></tr>';
+  for (const r of rows) {
+    const v = verdicts(r);
+    const tr = document.createElement('tr');
+    const cell = (txt, ok) => `<td class="${ok === undefined ? '' : ok ? 'ok' : 'bad'}">${txt}</td>`;
+    tr.innerHTML = `<td>${r.name}</td>${cell(f(r.peakDb, 1), v.noClip && v.nonSilent)}${cell(f(r.rawPeak))}${cell(f(r.rmsDb, 1))}`
+      + `${cell(f(r.dur), v.duration)}${cell(f(r.maxDur))}${cell(f(r.tail40), v.moveTail)}${cell(r.dc.toExponential(1), v.dc)}${cell(f(r.onsetJump, 3), v.onset)}`
+      + `${cell(r.tailMax.toExponential(1), v.tail)}${cell(f(r.low * 100, 0) + '%')}${cell(f(r.mid * 100, 0) + '%', v.band)}${cell(f(r.high * 100, 1) + '%', v.hf)}`;
+    tr.addEventListener('click', () => drawWave(r.data));
+    t.appendChild(tr);
+  }
+  drawWave(rows.find((r) => r.name.startsWith('BURST')).data);
+  $('status').textContent = 'Done. Click a row to see its waveform.';
+  return rows;
+}
+$('analyze').addEventListener('click', runAnalysis);
+
+window.audioLab = {
+  async report() {
+    const rows = await renderReport();
+    return rows.map(({ data, ...r }) => ({ ...r, verdicts: verdicts(r) }));
+  },
+  runAnalysis,
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "brickle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brickle — an original block-placement line-clear puzzle (mobile web app). Plain ES modules, no build step.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs 4300",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "build": "node tools/build-precache.mjs",
+    "site": "node tools/deploy.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

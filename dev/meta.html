@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brickle · meta dev</title>
+<style>
+  :root { --bg: #1B1426; --surface: #261C36; --ink: #FFF6E9; --soft: #B9A9CF; --accent: #FFB52E; --line: #3E3058; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--soft); margin: 0 0 8px; }
+  button { font: inherit; min-height: 40px; padding: 0 12px; margin: 0 6px 6px 0; border-radius: 10px; border: 0; background: var(--accent); color: #2A1800; font-weight: 700; }
+  pre { white-space: pre-wrap; word-break: break-all; margin: 0; font-size: 12px; color: var(--soft); }
+  textarea { width: 100%; box-sizing: border-box; min-height: 70px; background: #1B1426; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font: 12px ui-monospace, monospace; }
+  .ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .ach div { padding: 6px; border-radius: 8px; background: #32264A; opacity: .45; }
+  .ach div.on { opacity: 1; outline: 2px solid var(--accent); }
+</style>
+</head>
+<body>
+<h1>Brickle · meta dev harness</h1>
+<section><h2>Storage status</h2><pre id="status">loading…</pre></section>
+<section>
+  <h2>Actions</h2>
+  <button id="save">Save a game</button>
+  <button id="record">Record classic game</button>
+  <button id="daily">Record daily game</button>
+  <button id="events">Fire clear events</button>
+  <button id="flush">Flush</button>
+  <button id="reload">Reload</button>
+</section>
+<section><h2>Save changes from elsewhere</h2><pre id="heard"></pre></section>
+<section><h2>Data</h2><pre id="data"></pre></section>
+<section><h2>Achievements</h2><div class="ach" id="ach"></div></section>
+<section>
+  <h2>Backup</h2>
+  <button id="export">Export</button><button id="import">Import</button>
+  <textarea id="code" spellcheck="false" placeholder="BRK1…"></textarea>
+  <pre id="importResult"></pre>
+</section>
+<script type="module">
+  import { createMeta } from '../js/meta/index.js';
+
+  const $ = (id) => document.getElementById(id);
+  const meta = await createMeta();
+  let n = 0;
+
+  function render() {
+    $('status').textContent = JSON.stringify(meta.storage.status(), null, 1);
+    $('data').textContent = JSON.stringify({
+      today: meta.daily.todayKey(), seed: meta.daily.seedFor(meta.daily.todayKey()), playedToday: meta.daily.playedToday(),
+      settings: meta.settings.get(), records: meta.records.get(),
+      saves: { classic: meta.saves.load('classic'), daily: meta.saves.load('daily') },
+    }, null, 1);
+    $('ach').innerHTML = '';
+    for (const a of meta.achievements.all()) {
+      const d = document.createElement('div');
+      d.className = a.unlocked ? 'on' : '';
+      d.textContent = `${a.icon} ${a.title}${a.progress ? ` (${a.progress[0]}/${a.progress[1]})` : ''}`;
+      d.title = a.desc;
+      $('ach').append(d);
+    }
+  }
+
+  $('save').onclick = () => { meta.saves.save('classic', { game: { v: 1, score: ++n * 10, turn: n }, savedAt: Date.now() }); render(); };
+  $('record').onclick = () => { meta.records.recordGame({ mode: 'classic', score: 100 + Math.floor(Math.random() * 3000), stats: { lines: 10, bestCombo: 3, maxLines: 2, allClears: 0 } }); render(); };
+  $('daily').onclick = () => { meta.records.recordGame({ mode: 'daily', score: 500, stats: {} }); render(); };
+  $('events').onclick = () => { meta.achievements.handleEvents([{ type: 'cleared', lines: 3, combo: 2, rows: [], cols: [], cells: [], points: 0 }], { mode: 'classic' }); render(); };
+  $('flush').onclick = async () => { await meta.saves.flush(); render(); };
+  $('reload').onclick = () => location.reload();
+  $('export').onclick = () => { $('code').value = meta.backup.exportCode(); };
+  $('import').onclick = () => { $('importResult').textContent = JSON.stringify(meta.backup.importCode($('code').value)); render(); };
+  meta.settings.subscribe(render);
+  // Late IndexedDB copy adopted / another tab wrote a save: show it (open this page in two tabs).
+  meta.saves.subscribe((mode) => { $('heard').textContent += `${new Date().toLocaleTimeString()} save changed elsewhere: ${mode}\n`; render(); });
+
+  render();
+  // Hook for the Playwright checks in tests/meta/browser.pw.mjs.
+  window.__meta = meta;
+  window.__metaReady = true;
+</script>
+</body>
+</html>

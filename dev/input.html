@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Brickle · input harness</title>
+<style>
+  :root { --bg: #1B1426; --ink: #FFF6E9; --ink-soft: #B9A9CF; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13px system-ui, sans-serif; }
+  #wrap { max-width: 480px; margin: 0 auto; padding: 8px 0; }
+  #stage { display: block; width: 100%; aspect-ratio: 1 / 1.42; }
+  #bar { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 8px; }
+  #bar button { font: inherit; padding: 6px 10px; }
+  #log { white-space: pre-wrap; color: var(--ink-soft); padding: 4px 8px; height: 120px; overflow: auto; }
+  #scroller { height: 300px; overflow: auto; border-top: 1px solid #3E3058; margin-top: 8px; }
+  #scroller div { height: 1200px; background: linear-gradient(#261C36, #32264A); }
+  /* ?bench: the canvas covers the whole viewport, like the game column with HUD/action bar overlaid. */
+  body.bench { overflow: hidden; }
+  body.bench #wrap { max-width: none; padding: 0; }
+  body.bench #stage { width: 100vw; height: 100vh; aspect-ratio: auto; }
+  body.bench #bar, body.bench #log, body.bench #scroller { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="bar">
+    <button id="swap" type="button">Swap mode: off</button>
+    <button id="lock" type="button">Locked: off</button>
+    <button id="new" type="button">New game</button>
+    <span id="which"></span>
+  </div>
+  <canvas id="stage" tabindex="0"></canvas>
+  <div id="log"></div>
+  <!-- Outside the canvas: must keep scrolling (stands in for a modal's scroll area). -->
+  <div id="scroller"><div>scroll me</div></div>
+</div>
+<script type="module">
+import { Game, SHAPE_BY_ID } from '../js/core/index.js';
+import { computeLayout, pieceOriginInSlot } from '../js/render/layout.js';
+import { createInput } from '../js/input/index.js';
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('stage');
+const logEl = document.getElementById('log');
+const seed = Number(params.get('seed') || 7);
+const bench = params.has('bench');
+if (bench) document.body.classList.add('bench');
+let game = new Game({ seed });
+const getState = () => game.state;
+// The functional tests run with reduced motion (fast settles); ?bench and ?motion play everything.
+const settings = { reducedMotion: !(bench || params.has('motion')) || params.has('rm'), theme: 'night', sfx: false, music: false, haptics: false };
+const getSettings = () => settings;
+
+// Stub renderer (contract shape) used until/unless js/render/index.js is available.
+function createStubRenderer({ canvas, getState }) {
+  const ctx = canvas.getContext('2d');
+  let layout = computeLayout(1, 1, 1);
+  let drag = null;
+  let swapMode = false;
+  let raf = 0;
+  const HUES = ['#000', '#FF4D6D', '#FF8A3D', '#FFD23F', '#3DDC97', '#3FA9FF', '#9B6BFF', '#FF7AD9'];
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    layout = computeLayout(r.width, r.height, dpr);
+  }
+  function tile(x, y, s, hue, alpha = 1) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = HUES[hue] || '#888';
+    ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+    ctx.globalAlpha = 1;
+  }
+  function draw() {
+    raf = requestAnimationFrame(draw);
+    const s = getState();
+    const dpr = layout.dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, layout.width, layout.height);
+    const b = layout.board;
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const v = s.board.cells[r * 8 + c];
+      if (v) tile(b.x + c * b.cell, b.y + r * b.cell, b.cell, v);
+      else { ctx.fillStyle = '#2F2445'; ctx.fillRect(b.x + c * b.cell + 1, b.y + r * b.cell + 1, b.cell - 2, b.cell - 2); }
+    }
+    layout.tray.slots.forEach((slot, i) => {
+      ctx.strokeStyle = swapMode ? '#FFB52E' : '#3E3058';
+      ctx.strokeRect(slot.x + 0.5, slot.y + 0.5, slot.width - 1, slot.height - 1);
+      const p = s.tray[i];
+      if (!p || (drag && drag.trayIndex === i)) return;
+      const o = pieceOriginInSlot(layout, i, p);
+      for (const [r, c] of p.cells) tile(o.x + c * o.cell, o.y + r * o.cell, o.cell, p.hue);
+    });
+    if (drag) {
+      const p = drag.piece;
+      if (drag.row !== null) {
+        for (const [r, c] of p.cells) {
+          ctx.strokeStyle = drag.valid ? '#FFF6E9' : '#FF5D73';
+          ctx.strokeRect(b.x + (drag.col + c) * b.cell + 2, b.y + (drag.row + r) * b.cell + 2, b.cell - 4, b.cell - 4);
+        }
+      }
+      for (const [r, c] of p.cells) tile(drag.x + c * b.cell, drag.y + r * b.cell, b.cell, p.hue, 0.9);
+    }
+  }
+  return {
+    kind: 'stub',
+    resize, getLayout: () => layout,
+    setDrag(d) { drag = d; }, cancelDrag() { drag = null; },
+    setHint() {}, setSwapMode(on) { swapMode = on; }, setStarTarget() {},
+    handleEvents() {},
+    reset() {}, refreshTheme() {},
+    start() { if (!raf) draw(); }, stop() { cancelAnimationFrame(raf); raf = 0; }, destroy() { this.stop(); },
+  };
+}
+
+let renderer;
+if (params.get('renderer') !== 'stub') {
+  try {
+    const mod = await import('../js/render/index.js');
+    // ?dpr=N pins the resolution cap (benchmarks); default: the renderer's adaptive cap.
+    const maxDpr = params.get('dpr') === 'auto' ? 'auto' : params.get('dpr') ? Number(params.get('dpr')) : undefined;
+    renderer = mod.createRenderer({ canvas, getState, getSettings, maxDpr });
+    renderer.kind = 'real';
+  } catch (err) {
+    console.warn('real renderer unavailable, using stub:', err && err.message);
+  }
+}
+if (!renderer) renderer = createStubRenderer({ canvas, getState });
+document.getElementById('which').textContent = `renderer: ${renderer.kind}`;
+// ?insets=top,bottom → HUD/action-bar bands reserved at the canvas edges (renderer API, when present).
+if (params.get('insets') && typeof renderer.setInsets === 'function') {
+  const [top, bottom] = params.get('insets').split(',').map(Number);
+  renderer.setInsets({ top: top || 0, bottom: bottom || 0 });
+}
+
+const h = {
+  log: [], hooks: [], locked: false, swapMode: false, renderer, settings,
+  /** performance.now() of every actions.place / swap call (benchmarks measure input deferral). */
+  placeTimes: [],
+  get game() { return game; },
+  layout: () => renderer.getLayout(),
+  canvasRect: () => { const r = canvas.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; },
+  newGame(s = seed) { input.cancel(); game = new Game({ seed: s }); renderer.reset(); },
+  /** Replace the board/tray for a test scenario (cells: [r,c,hue][]; tray: shape ids or null). */
+  setScenario({ cells = [], tray, stars } = {}) {
+    input.cancel();
+    const board = { size: 8, cells: new Array(64).fill(0), stars: new Array(64).fill(0) };
+    for (const [r, c, hue, star] of cells) {
+      board.cells[r * 8 + c] = hue || 4;
+      board.stars[r * 8 + c] = star ? 1 : 0;
+    }
+    game.state.board = board;
+    if (tray) game.state.tray = tray;
+    if (Number.isFinite(stars)) game.state.stars = stars;
+    game.state.status = 'playing';
+    game.state.stuck = false;
+  },
+  piece(shapeId, uid, hue = 5) {
+    const sh = SHAPE_BY_ID[shapeId];
+    return { uid, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols, star: -1 };
+  },
+  setSwapMode(on) { h.swapMode = on; renderer.setSwapMode(on); input.setSwapMode(on); swapBtn.textContent = `Swap mode: ${on ? 'on' : 'off'}`; },
+};
+window.__h = h;
+// Record what input tells the renderer, for assertions.
+h.cancels = 0;
+const origSetDrag = renderer.setDrag.bind(renderer);
+const origCancel = renderer.cancelDrag.bind(renderer);
+renderer.setDrag = (d) => { h.lastDrag = d; origSetDrag(d); };
+renderer.cancelDrag = () => { h.cancels += 1; h.lastDrag = null; origCancel(); };
+
+function note(...args) {
+  h.log.push(args);
+  logEl.textContent = h.log.slice(-12).map((a) => JSON.stringify(a)).join('\n');
+}
+
+const input = createInput({
+  canvas, getState, getLayout: () => renderer.getLayout(), renderer,
+  actions: {
+    place(i, r, c) {
+      h.placeTimes.push(performance.now());
+      const events = game.place(i, r, c);
+      note('place', i, r, c, events.map((e) => e.type));
+      renderer.handleEvents(events);
+      return events;
+    },
+    swap(i) {
+      note('swap', i);
+      game.state.stars = Math.max(game.state.stars, 3); // harness: always affordable
+      const events = game.swap(i);
+      renderer.handleEvents(events);
+      h.setSwapMode(false);
+      return events;
+    },
+  },
+  isLocked: () => h.locked || game.state.status !== 'playing',
+  hooks: {
+    onPickup: (p) => { h.hooks.push(['pickup', p.uid]); },
+    onSnap: (r, c, v) => { h.hooks.push(['snap', r, c, v]); },
+    onDrop: (v) => { h.hooks.push(['drop', v]); note('drop', v); },
+    onCancel: () => { h.hooks.push(['cancel']); note('cancel'); },
+  },
+});
+h.input = input;
+
+const swapBtn = document.getElementById('swap');
+swapBtn.onclick = () => h.setSwapMode(!h.swapMode);
+const lockBtn = document.getElementById('lock');
+lockBtn.onclick = () => { h.locked = !h.locked; lockBtn.textContent = `Locked: ${h.locked ? 'on' : 'off'}`; };
+document.getElementById('new').onclick = () => h.newGame(Math.floor(Math.random() * 1e9));
+
+renderer.resize();
+window.addEventListener('resize', () => renderer.resize());
+// The canvas height follows its width (aspect-ratio), so re-layout whenever its box changes.
+if (window.ResizeObserver) new ResizeObserver(() => renderer.resize()).observe(canvas);
+renderer.start();
+h.ready = true;
+</script>
+</body>
+</html>

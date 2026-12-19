@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Brickle render harness</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
+<style>
+  /* Local copy of the contract's tokens so the harness works before css/ lands. */
+  :root, :root[data-theme="night"] {
+    --bg: #1B1426; --surface: #261C36; --surface-2: #32264A; --ink: #FFF6E9; --ink-soft: #B9A9CF;
+    --line: #3E3058; --accent: #FFB52E; --accent-ink: #2A1800; --star: #FFD84A; --danger: #FF5D73;
+    --board-bg: #231A33; --cell-empty: #2F2445; --cell-empty-edge: #3A2D55;
+    --tile-1: #FF4D6D; --tile-2: #FF8A3D; --tile-3: #FFD23F; --tile-4: #3DDC97; --tile-5: #3FA9FF;
+    --tile-6: #9B6BFF; --tile-7: #FF7AD9;
+    --font-display: "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif;
+    --font-body: "Nunito", system-ui, sans-serif;
+  }
+  :root[data-theme="day"] {
+    --bg: #FFF4E4; --surface: #FFFFFF; --surface-2: #FBE8CF; --ink: #2B1B3D; --ink-soft: #7A6890;
+    --line: #EBD5B8; --accent: #7A3FF2; --accent-ink: #FFFFFF; --star: #F5B400; --danger: #E03A55;
+    --board-bg: #F6E3C8; --cell-empty: #EED6B5; --cell-empty-edge: #E4C8A0;
+    --tile-1: #F2355B; --tile-2: #F57A22; --tile-3: #F2B90F; --tile-4: #1FBF7C; --tile-5: #1E90F0;
+    --tile-6: #8353F0; --tile-7: #F25CC4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); }
+  body { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; }
+  .hud { width: min(100vw, 480px); height: 56px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; font-family: var(--font-display); font-size: 26px; }
+  .hud .stars { color: var(--star); font-size: 20px; }
+  #stage { display: block; width: min(100vw, 480px); height: calc(min(100vw, 480px) * 1.42);
+    touch-action: none; }
+  .tools { width: min(100vw, 480px); display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; }
+  .tools button { font: 700 13px var(--font-body); padding: 8px 10px; border-radius: 10px; border: 0;
+    background: var(--surface-2); color: var(--ink); }
+  body.bare .tools { display: none; }
+  #log { font: 12px ui-monospace, monospace; color: var(--ink-soft); padding: 0 10px 20px; width: min(100vw, 480px); }
+  body.bare #log { display: none; }
+  /* ?full: full-viewport canvas with stand-in HUD / action bars over the inset bands (like the game). */
+  body.full .hud { position: fixed; top: 0; left: 0; right: 0; width: auto; z-index: 1; pointer-events: none;
+    background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  body.full #stage { width: 100vw; height: 100vh; height: 100dvh; }
+  body.full #bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; pointer-events: none;
+    background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  body.full .tools, body.full #log { display: none; }
+</style>
+</head>
+<body>
+<div class="hud"><span id="score">0</span><span class="stars" id="stars">★ 0</span></div>
+<canvas id="stage"></canvas>
+<div id="bar"></div>
+<div class="tools" id="tools"></div>
+<div id="log"></div>
+<script type="module">
+import { Game, SHAPE_BY_ID, findClears } from '../js/core/index.js';
+import { createRenderer } from '../js/render/index.js';
+
+const params = new URLSearchParams(location.search);
+if (params.has('bare')) document.body.classList.add('bare');
+if (params.has('full')) document.body.classList.add('full');
+if (params.get('theme')) document.documentElement.setAttribute('data-theme', params.get('theme'));
+
+const settings = { reducedMotion: params.has('rm'), theme: 'auto' };
+let game = new Game({ seed: 7 });
+const canvas = document.getElementById('stage');
+// ?dpr=N pins the renderer's resolution cap (sharpness comparisons); ?insets=top,bottom reserves bands.
+const maxDpr = params.get('dpr') === 'auto' ? 'auto' : params.get('dpr') ? Number(params.get('dpr')) : undefined;
+const renderer = createRenderer({ canvas, getState: () => (game ? game.state : null), getSettings: () => settings, maxDpr });
+if (params.get('insets')) {
+  const [top, bottom] = params.get('insets').split(',').map(Number);
+  renderer.setInsets({ top, bottom });
+  renderer.resize();
+  if (params.has('full')) {
+    document.querySelector('.hud').style.height = `${top}px`;
+    document.getElementById('bar').style.height = `${bottom}px`;
+    // Stars fly to the HUD counter, which now sits inside the canvas.
+    const st = document.getElementById('stars').getBoundingClientRect();
+    const cr = canvas.getBoundingClientRect();
+    renderer.setStarTarget(st.left + st.width / 2 - cr.left, st.top + st.height / 2 - cr.top);
+  }
+}
+renderer.start();
+if (params.has('hudstar')) renderer.setStarTarget(330, -40);
+
+const log = (m) => { document.getElementById('log').textContent = m; };
+function hud() {
+  const s = game && game.state;
+  document.getElementById('score').textContent = s ? s.score : '-';
+  document.getElementById('stars').textContent = '★ ' + (s ? s.stars : 0);
+}
+
+let uid = 100;
+function piece(shapeId, hue, star = -1) {
+  const sh = SHAPE_BY_ID[shapeId];
+  if (!sh) throw new Error('no shape ' + shapeId);
+  return { uid: uid++, shapeId, hue, cells: sh.cells.map((c) => [c[0], c[1]]), rows: sh.rows, cols: sh.cols, star };
+}
+
+/**
+ * Board from art: one string per row, '.' empty, '1'..'7' hue, lowercase letter a..g = hue 1..7 with star.
+ */
+function board(rows) {
+  const cells = [], stars = [];
+  for (let r = 0; r < 8; r++) {
+    const line = (rows[r] || '........').padEnd(8, '.');
+    for (let c = 0; c < 8; c++) {
+      const ch = line[c];
+      if (ch >= '1' && ch <= '7') { cells.push(+ch); stars.push(0); }
+      else if (ch >= 'a' && ch <= 'g') { cells.push(ch.charCodeAt(0) - 96); stars.push(1); }
+      else { cells.push(0); stars.push(0); }
+    }
+  }
+  return { size: 8, cells, stars };
+}
+
+function make({ rows = [], tray, stars = 0, combo = 0, score = 120, status = 'playing', stuck = false, turn = 5 }) {
+  const t = tray.map((p) => p || null);
+  const data = {
+    v: 1, mode: 'classic', seed: 1234, rng: 99, nextUid: uid + 10, board: board(rows), tray: t,
+    score, combo, sinceClear: 0, stars, status, stuck, turn,
+    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 },
+  };
+  return Game.deserialize(data);
+}
+
+function adopt(g) {
+  game = g;
+  renderer.reset();
+  renderer.setHint(null);
+  renderer.setSwapMode(false);
+  hud();
+}
+
+function act(events) {
+  renderer.handleEvents(events);
+  hud();
+  log(events.map((e) => e.type).join(' → '));
+  return events;
+}
+
+const FULL = '12345671';
+const SCEN = {
+  fresh() { adopt(new Game({ seed: 7 })); },
+  mixed() {
+    adopt(make({ rows: ['........', '..33....', '.1a3..5.', '.11.6655', '22..6...', '24..c..7', '444.7777', 'f44...7.'],
+      tray: [piece('c3tl', 5), piece('i5h', 2, 3), piece('o2', 7)], stars: 2 }));
+  },
+  place() {
+    adopt(make({ rows: ['', '', '', '.....3..', '....33..', '', '', ''], tray: [piece('tdn', 6, 1), piece('i3v', 4), piece('o2', 1)] }));
+    return act(game.place(0, 5, 2));
+  },
+  clear1() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', '.2345671'], tray: [piece('dot', 4), piece('o2', 1), piece('i3h', 5)] }));
+    return act(game.place(0, 7, 0));
+  },
+  clear2() {
+    adopt(make({ rows: ['', '', '', '', '', '', '12345.71', '65432.17'], tray: [piece('i2v', 4), piece('o2', 1), piece('i3h', 5)] }));
+    return act(game.place(0, 6, 5));
+  },
+  clear3() {
+    adopt(make({ rows: ['', '', '', '', '', '.4b23367', '.2345671', '.654321g'], tray: [piece('i3v', 6, 1), piece('o2', 1), piece('i3h', 5)], stars: 1, combo: 2 }));
+    return act(game.place(0, 5, 0));
+  },
+  clear4() {
+    adopt(make({ rows: ['', '', '.5......', '.55.....', '1234567.', '2345671.', '3a45671.', '456712b.'], tray: [piece('o2', 5), piece('i4v', 3), piece('dot', 2)], stars: 1, combo: 3 }));
+    return act(game.place(1, 4, 7));
+  },
+  combo() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', '.2345671'], tray: [piece('dot', 4), piece('o2', 1), piece('i3h', 5)], combo: 5 }));
+    return act(game.place(0, 7, 0));
+  },
+  comboMax() {
+    // A streak past the cap: points use the capped multiplier, and so must the banner.
+    adopt(make({ rows: ['', '', '', '', '', '', '.2345671', '.2345671'], tray: [piece('i2v', 4), piece('o2', 1), piece('i3h', 5)], combo: 13 }));
+    return act(game.place(0, 6, 0));
+  },
+  allclearCombo() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', '12345...'], tray: [piece('i3h', 6), piece('o2', 1), piece('dot', 5)], combo: 3 }));
+    return act(game.place(0, 7, 5));
+  },
+  cross() {
+    // Row and column at once, with stars.
+    adopt(make({ rows: ['...2....', '...3....', '...4....', '...e....', '...6....', '...7....', '12a.5671', '...2....'], tray: [piece('dot', 6), piece('o2', 1), piece('i3h', 5)], stars: 3, combo: 1 }));
+    return act(game.place(0, 6, 3));
+  },
+  allclear() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', '12345...'], tray: [piece('i3h', 6), piece('o2', 1), piece('dot', 5)] }));
+    return act(game.place(0, 7, 5));
+  },
+  deal() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', ''], tray: [null, piece('o2', 3), null] }));
+    return act(game.place(1, 2, 2));
+  },
+  swap() {
+    adopt(make({ rows: ['', '', '', '', '', '', '', ''], tray: [piece('o3', 3), piece('c3br', 6), piece('dot', 2)], stars: 5 }));
+    return act(game.swap(1));
+  },
+  stuck() {
+    const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
+    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [piece('o3', 3), piece('o2', 6), piece('i5h', 2)], stars: 4 }));
+    return act([{ type: 'stuck' }]);
+  },
+  gameover() {
+    const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
+    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [piece('dot', 5), piece('o3', 3), piece('o2', 6)], stars: 0 }));
+    return act(game.place(0, 0, 0));
+  },
+  restoredOver() {
+    const holes = (r) => [...Array(8)].map((_, c) => ((r + c) % 3 === 0 ? '.' : String(1 + ((r * 3 + c) % 7)))).join('');
+    adopt(make({ rows: [0, 1, 2, 3, 4, 5, 6, 7].map(holes), tray: [null, piece('o3', 3), piece('o2', 6)], stars: 0, status: 'over' }));
+  },
+  dragValid() {
+    adopt(make({ rows: ['', '', '', '', '', '', '12345.71', '65432.17'], tray: [piece('c2br', 4), piece('i2v', 2, 1), piece('i3h', 5)] }));
+    const L = renderer.getLayout();
+    const p = game.state.tray[1];
+    // Slightly off-grid, like a finger drag would be.
+    renderer.setDrag({ trayIndex: 1, piece: p, x: L.board.x + 5 * L.board.cell + 6, y: L.board.y + 4.3 * L.board.cell - 4, row: 6, col: 5, valid: true, source: 'pointer' });
+  },
+  dragInvalid() {
+    SCEN.mixed();
+    const L = renderer.getLayout();
+    const p = game.state.tray[0];
+    renderer.setDrag({ trayIndex: 0, piece: p, x: L.board.x + 1.3 * L.board.cell, y: L.board.y + 2.2 * L.board.cell, row: null, col: null, valid: false, source: 'pointer' });
+  },
+  dragOffBoard() {
+    SCEN.mixed();
+    const L = renderer.getLayout();
+    const p = game.state.tray[2];
+    renderer.setDrag({ trayIndex: 2, piece: p, x: L.width * 0.62, y: L.tray.y - L.board.cell * 1.5, row: null, col: null, valid: false, source: 'pointer' });
+  },
+  cancel() {
+    SCEN.dragInvalid();
+    setTimeout(() => renderer.cancelDrag(), 30);
+  },
+  hint() {
+    SCEN.mixed();
+    renderer.setHint({ trayIndex: 2, row: 0, col: 0 });
+  },
+  swapMode() {
+    SCEN.mixed();
+    renderer.setSwapMode(true);
+  },
+  bigTray() {
+    adopt(make({ rows: [], tray: [piece('i5h', 1), piece('i5v', 4, 2), piece('o3', 6, 4)] }));
+  },
+  empty() {
+    game = null;
+    renderer.reset();
+    hud();
+  },
+};
+
+const tools = document.getElementById('tools');
+for (const name of Object.keys(SCEN)) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => SCEN[name]();
+  tools.appendChild(b);
+}
+const extra = {
+  theme() {
+    const r = document.documentElement;
+    r.setAttribute('data-theme', r.getAttribute('data-theme') === 'day' ? 'night' : 'day');
+  },
+  rm() { settings.reducedMotion = !settings.reducedMotion; log('reducedMotion ' + settings.reducedMotion); },
+};
+for (const name of Object.keys(extra)) {
+  const b = document.createElement('button');
+  b.textContent = '⚙ ' + name;
+  b.onclick = extra[name];
+  tools.appendChild(b);
+}
+
+// Pointer drag for hand testing (minimal stand-in for the input module).
+let held = null;
+canvas.addEventListener('pointerdown', (e) => {
+  const L = renderer.getLayout();
+  const r = canvas.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const { slotAtPoint } = window.__layout;
+  const i = slotAtPoint(L, x, y);
+  const p = game && game.state.tray[i];
+  if (!p) return;
+  canvas.setPointerCapture(e.pointerId);
+  held = { i, p };
+  move(e);
+});
+function move(e) {
+  if (!held) return;
+  const L = renderer.getLayout();
+  const r = canvas.getBoundingClientRect();
+  const c = L.board.cell;
+  const x = e.clientX - r.left - (held.p.cols * c) / 2;
+  const y = e.clientY - r.top - held.p.rows * c - c * 1.2;
+  const col = Math.round((x - L.board.x) / c), row = Math.round((y - L.board.y) / c);
+  const valid = game.canPlace(held.i, row, col);
+  renderer.setDrag({ trayIndex: held.i, piece: held.p, x, y, row: valid ? row : null, col: valid ? col : null, valid, source: 'pointer' });
+  held.row = row; held.col = col; held.valid = valid;
+}
+canvas.addEventListener('pointermove', move);
+canvas.addEventListener('pointerup', () => {
+  if (!held) return;
+  const h = held; held = null;
+  if (h.valid) { renderer.setDrag(null); act(game.place(h.i, h.row, h.col)); }
+  else { renderer.cancelDrag(); }
+});
+import('../js/render/layout.js').then((m) => { window.__layout = m; });
+
+window.H = { SCEN, renderer, settings, get game() { return game; }, extra, Game, setGameRaw(g) { game = g; hud(); } };
+window.addEventListener('keydown', (e) => {
+  const keys = Object.keys(SCEN);
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9) SCEN[keys[n - 1]]();
+  if (e.key === 't') extra.theme();
+  if (e.key === 'm') extra.rm();
+});
+const first = params.get('s');
+if (first && SCEN[first]) SCEN[first](); else SCEN.mixed();
+</script>
+</body>
+</html>

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#FFF4E4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1B1426" media="(prefers-color-scheme: dark)">
+<title>Brickle UI harness</title>
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/app.css">
+<link rel="stylesheet" href="../css/screens.css">
+<style>
+  /* harness-only control drawer (hidden with ?shot) */
+  #dev { position: fixed; z-index: 100; right: 6px; bottom: 6px; font: 12px/1.3 system-ui; color: #fff; }
+  #dev > summary { cursor: pointer; background: #000a; padding: 4px 8px; border-radius: 8px; list-style: none; }
+  #dev .box { background: #000d; padding: 8px; border-radius: 10px; max-height: 70vh; overflow: auto; width: 240px; display: flex; flex-wrap: wrap; gap: 4px; }
+  #dev button { font: inherit; padding: 4px 6px; border-radius: 6px; border: 0; background: #444; color: #fff; }
+  #dev h4 { width: 100%; margin: 6px 0 0; font-size: 11px; opacity: .7; }
+  #log { width: 100%; height: 80px; font: 10px monospace; background: #111; color: #9f9; overflow: auto; white-space: pre; }
+  html.shot #dev { display: none; }
+</style>
+</head>
+<body>
+<div id="mount"></div>
+<details id="dev"><summary>UI harness</summary><div class="box" id="devbox"></div></details>
+<script type="module">
+import { createUI } from '../js/ui/index.js';
+
+const params = new URLSearchParams(location.search);
+if (params.has('shot')) document.documentElement.classList.add('shot');
+
+// 1. The real index.html markup (minus its main.js script) so the harness tests the real structure.
+const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+const parsed = new DOMParser().parseFromString(html, 'text/html');
+parsed.querySelectorAll('script').forEach((s) => s.remove());
+document.getElementById('mount').replaceWith(...parsed.body.childNodes);
+
+// 2. Real game + renderer when available, so the canvas looks like the game.
+let Game = null;
+let createRenderer = null;
+try { ({ Game } = await import('../js/core/index.js')); } catch (e) { console.warn('core missing', e); }
+try { ({ createRenderer } = await import('../js/render/index.js')); } catch (e) { console.warn('render missing', e); }
+
+// 3. Meta: real (default) or an in-memory stub that follows the contract.
+function stubMeta() {
+  let settings = { sfx: true, music: false, haptics: true, volume: 0.8, theme: 'auto', reducedMotion: false, leftHanded: false };
+  const subs = new Set();
+  const saves = {};
+  const today = '2026-12-18';
+  const records = {
+    classic: { best: 12480, games: 23, totalScore: 90000, bestCombo: 6, maxLines: 3, lines: 410, allClears: 1 },
+    daily: { [today]: { best: 3210, plays: 1 } },
+    dayStreak: 4,
+    lastDailyKey: today,
+  };
+  const ach = [
+    { id: 'a', title: 'Squeaky Clean', desc: 'Clear your very first line.', icon: '🧽', unlocked: true, unlockedAt: 3 },
+    { id: 'b', title: 'Double Bubble', desc: 'Clear lines on two moves in a row.', icon: '💫', unlocked: true, unlockedAt: 2 },
+    { id: 'c', title: 'Star Catcher', desc: 'Clear a starred tile to grab a star.', icon: '⭐', unlocked: true, unlockedAt: 1 },
+    { id: 'd', title: 'On a Roll', desc: 'Reach a combo of 5.', icon: '🔥', unlocked: false, unlockedAt: null, progress: [3, 5] },
+    { id: 'e', title: 'Thousand Club', desc: 'Score 1,000 points in one game.', icon: '🥉', unlocked: false, unlockedAt: null, progress: [640, 1000] },
+    { id: 'f', title: 'Clean Sweep', desc: 'Empty the whole board.', icon: '✨', unlocked: false, unlockedAt: null },
+    { id: 'g', title: 'Rainbow Week', desc: 'Finish the Daily 7 days in a row.', icon: '🌈', unlocked: false, unlockedAt: null, progress: [4, 7] },
+  ];
+  return {
+    settings: {
+      get: () => ({ ...settings }),
+      set(k, v) { settings = { ...settings, [k]: v }; subs.forEach((f) => f(settings, k)); },
+      subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+    },
+    saves: {
+      save(m, d) { saves[m] = d; }, load: (m) => saves[m] || null, clear(m) { delete saves[m]; }, flush: async () => {},
+    },
+    records: {
+      get: () => records,
+      bestFor: (m, k) => (m === 'daily' ? (records.daily[k || today] || { best: 0 }).best : records.classic.best),
+      recordGame({ mode, score }) {
+        const prev = mode === 'daily' ? (records.daily[today] || { best: 0 }).best : records.classic.best;
+        const first = prev === 0;
+        const isBest = !first && score > prev;
+        if (mode === 'classic' && score > prev) records.classic.best = score;
+        return { isBest, previousBest: prev, best: Math.max(prev, score), first };
+      },
+    },
+    achievements: { all: () => ach, handleEvents: () => [] },
+    daily: { todayKey: () => today, seedFor: () => 12345, playedToday: () => !!records.daily[today] },
+    backup: {
+      exportCode: () => 'BRK1-' + btoa(JSON.stringify({ settings, records })).replace(/=+$/, ''),
+      importCode: (code) => (String(code).startsWith('BRK1-') ? { ok: true } : { ok: false, error: 'Not a Brickle code' }),
+    },
+    ready: true,
+  };
+}
+
+let meta;
+if (params.get('meta') === 'stub') meta = stubMeta();
+else {
+  try { meta = await (await import('../js/meta/index.js')).createMeta(); } catch (e) { console.warn('meta missing, using stub', e); meta = stubMeta(); }
+}
+
+// 4. Fake integration.
+const logEl = document.createElement('div');
+logEl.id = 'log';
+const log = (...a) => { logEl.textContent = a.join(' ') + '\n' + logEl.textContent.slice(0, 2000); };
+let game = null;
+let swapMode = false;
+const getState = () => (game ? game.state : null);
+const canvas = document.getElementById('stage');
+const renderer = createRenderer
+  ? createRenderer({ canvas, getState, getSettings: () => meta.settings.get() })
+  : null;
+
+const actions = {
+  start(mode) { log('start', mode); newGame(mode); },
+  continueMode(mode) { log('continueMode', mode); newGame(mode); },
+  resume() { log('resume'); if (!game) newGame('classic'); },
+  restart() { log('restart'); newGame(game ? game.state.mode : 'classic'); },
+  pause() { log('pause'); setSwap(false); },
+  suggestMove() { return null; },
+  requestSwap() { log('requestSwap'); setSwap(!swapMode); },
+  cancelSwap() { log('cancelSwap'); setSwap(false); },
+  requestHint() { log('requestHint'); if (game) dispatch(game.hint()); },
+  setSetting(k, v) { log('setSetting', k, JSON.stringify(v)); meta.settings.set(k, v); renderer && renderer.refreshTheme(); },
+  sound(n) { log('sound', n); },
+  install() { log('install'); return Promise.resolve(false); },
+  exportBackup() { return meta.backup.exportCode(); },
+  importBackup(code) { const r = meta.backup.importCode(code); log('import', JSON.stringify(r)); return r; },
+};
+
+const ui = createUI({ meta, getState, actions, getLayout: () => renderer && renderer.getLayout() });
+document.getElementById('devbox').append(logEl);
+
+function setSwap(on) { swapMode = on; ui.setSwapMode(on); renderer && renderer.setSwapMode(on); }
+function dispatch(events) { renderer && renderer.handleEvents(events); ui.handleEvents(events, game.state); }
+function newGame(mode) {
+  game = Game ? new Game({ mode, seed: 777 }) : fakeGame(mode);
+  setSwap(false);
+  renderer && renderer.reset();
+  ui.sync(game.state, { dateKey: mode === 'daily' ? meta.daily.todayKey() : null });
+}
+function fakeGame(mode) {
+  return { state: { mode, seed: 1, board: { size: 8, cells: Array(64).fill(0), stars: Array(64).fill(0) }, tray: [null, null, null],
+    score: 0, combo: 0, sinceClear: 0, stars: 0, status: 'playing', stuck: false, turn: 0,
+    stats: { placed: 0, cellsPlaced: 0, lines: 0, clears: 0, bestCombo: 0, maxLines: 0, stars: 0, swaps: 0, hints: 0, allClears: 0 } } };
+}
+
+function fillBoard(fraction, seed = 3) {
+  let x = seed;
+  const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const cells = Array(64).fill(0);
+  const stars = Array(64).fill(0);
+  for (let i = 0; i < 64; i++) if (rnd() < fraction) { cells[i] = 1 + Math.floor(rnd() * 7); if (rnd() < 0.08) stars[i] = 1; }
+  // keep rows/cols from being full
+  for (let r = 0; r < 8; r++) cells[r * 8 + ((r * 3) % 8)] = 0;
+  return { size: 8, cells, stars };
+}
+
+const SCENES = {
+  fresh: {},
+  mid: { score: 2340, combo: 3, sinceClear: 1, stars: 5, fill: 0.35 },
+  last: { score: 8760, combo: 4, sinceClear: 2, stars: 2, fill: 0.45 },
+  beaten: { score: 13020, combo: 2, sinceClear: 0, stars: 9, fill: 0.4 },
+  stuck: { score: 4410, combo: 0, sinceClear: 0, stars: 4, stuck: true, fill: 0.7 },
+  nostars: { score: 120, stars: 0, fill: 0.1 },
+};
+
+window.harness = {
+  ui, meta, actions, renderer,
+  get game() { return game; },
+  play(name = 'mid', mode = 'classic') {
+    newGame(mode);
+    const sc = SCENES[name] || {};
+    const s = game.state;
+    const stats = { ...s.stats, lines: 31, bestCombo: 4, maxLines: 3, placed: 58, stars: 7 };
+    Object.assign(s, {
+      score: sc.score ?? 0, combo: sc.combo ?? 0, sinceClear: sc.sinceClear ?? 0, stars: sc.stars ?? 0,
+      stuck: !!sc.stuck, stats,
+      board: sc.fill ? fillBoard(sc.fill) : s.board,
+    });
+    ui.sync(s);
+    ui.show(null);
+    if (name === 'swap') setSwap(true);
+  },
+  swapMode(on = true) { setSwap(on); },
+  events(events) { const s = game.state; for (const e of events) if (e.type === 'score') { s.score = e.score; } ui.handleEvents(events, s); },
+  starGain(n = 2) { const s = game.state; s.stars = Math.min(9, s.stars + n); ui.handleEvents([{ type: 'stars', collected: n, gained: n, total: s.stars, cells: [] }], s); },
+  clear(lines = 2) {
+    const s = game.state; s.combo += 1; s.sinceClear = 0; const pts = 10 * lines * lines * s.combo; s.score += pts;
+    ui.handleEvents([{ type: 'cleared', rows: [0], cols: [], lines, cells: [], points: pts, combo: s.combo }, { type: 'score', score: s.score, delta: pts }], s);
+  },
+  miss() {
+    const s = game.state; s.sinceClear += 1; const ev = [];
+    if (s.sinceClear >= 3 && s.combo > 0) { ev.push({ type: 'comboLost', previous: s.combo }); s.combo = 0; }
+    s.score += 4; ev.push({ type: 'score', score: s.score, delta: 4 }); ui.handleEvents(ev, s);
+  },
+  results(opts = {}) {
+    const s = game ? game.state : null;
+    const score = opts.score ?? (s ? s.score : 1234);
+    if (s) { s.status = 'over'; s.score = score; }
+    const mode = opts.mode || (s ? s.mode : 'classic');
+    const prev = opts.previousBest ?? meta.records.bestFor(mode, meta.daily.todayKey());
+    const first = opts.first ?? prev === 0;
+    const isBest = opts.isBest ?? (score > prev || (first && mode === 'classic'));
+    ui.show('results', {
+      mode, score, stats: s ? s.stats : { lines: 12, bestCombo: 3, maxLines: 2, placed: 30, stars: 4 },
+      record: { isBest, previousBest: prev, best: Math.max(prev, score), first },
+      dateKey: mode === 'daily' ? meta.daily.todayKey() : null,
+      dayStreak: opts.dayStreak ?? meta.records.get().dayStreak,
+      achievements: opts.achievements,
+    });
+  },
+  screen(name, data) { ui.show(name, data); },
+  toast(kind = 'info') {
+    if (kind === 'achievement') ui.toast('🔥 On a Roll', { kind: 'achievement', achievement: { title: 'On a Roll', icon: '🔥', desc: 'Reach a combo of 5.' } });
+    else if (kind === 'two') {
+      ui.toast('Star Catcher', { kind: 'achievement', achievement: { title: 'Star Catcher', icon: '⭐' } });
+      ui.toast('Clean Sweep', { kind: 'achievement', achievement: { title: 'Clean Sweep', icon: '✨' } });
+    } else ui.toast('No block fits. Try a Swap!');
+  },
+  theme(t) { actions.setSetting('theme', t); },
+  installable(kind = 'prompt') { ui.setInstallable(true, kind); },
+  starTarget() { return ui.getStarTarget(); },
+};
+
+// Controls
+const box = document.getElementById('devbox');
+const add = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; box.insertBefore(b, logEl); };
+const head = (t) => { const h = document.createElement('h4'); h.textContent = t; box.insertBefore(h, logEl); };
+head('Screens');
+for (const n of ['menu', 'trophies', 'backup', 'install']) add(n, () => harness.screen(n));
+add('results', () => harness.results());
+add('results best', () => harness.results({ score: 15230, isBest: true, previousBest: 12480 }));
+add('results first', () => harness.results({ score: 840, isBest: true, first: true, previousBest: 0 }));
+add('results daily', () => harness.results({ mode: 'daily', score: 2890 }));
+add('results daily first', () => harness.results({ mode: 'daily', score: 2890, first: true, isBest: false, previousBest: 0 }));
+add('results daily best', () => harness.results({ mode: 'daily', score: 4100, isBest: true, first: false, previousBest: 3210 }));
+add('close', () => ui.show(null));
+head('Play scenes');
+for (const n of Object.keys(SCENES)) add(n, () => harness.play(n));
+add('daily', () => harness.play('mid', 'daily'));
+add('swap mode', () => harness.swapMode(!swapMode));
+head('Events');
+add('+stars', () => harness.starGain(2));
+add('clear 2', () => harness.clear(2));
+add('miss', () => harness.miss());
+add('stuck', () => { game.state.stuck = true; ui.handleEvents([{ type: 'stuck' }], game.state); });
+add('toast', () => harness.toast());
+add('ach toast', () => harness.toast('achievement'));
+add('2 toasts', () => harness.toast('two'));
+add('installable', () => harness.installable('ios'));
+head('Theme');
+for (const t of ['auto', 'day', 'night']) add(t, () => harness.theme(t));
+
+renderer && renderer.start();
+function fit() {
+  if (!renderer) return;
+  if (typeof renderer.setInsets === 'function') renderer.setInsets(ui.getStageInsets());
+  renderer.resize();
+  try { const t = ui.getStarTarget(); renderer.setStarTarget(t.x, t.y); } catch {}
+}
+ui.onResize(fit);
+fit();
+if (params.get('theme')) harness.theme(params.get('theme'));
+harness.play(params.get('scene') || 'fresh');
+window.harnessReady = true;
+</script>
+</body>
+</html>

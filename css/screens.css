@@ -1,0 +1,616 @@
+/* Brickle — sheets: menu, results, trophies, backup, install. Closed sheets are inert and hidden;
+   .is-open slides the panel up from the bottom (centred card on big screens).
+   Sheets stack (results → menu → trophies): each one opened goes above the last (ui.js sets its
+   z-index), and a sheet with another on top is .is-covered: its panel is not painted at all, so the
+   only controls on screen are the top sheet's. Its scrim stays, and the top sheet's own scrim is
+   clear (.is-stacked), so the dimming does not deepen. */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: max(env(safe-area-inset-top), 12px) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  visibility: hidden;
+  transition: visibility 0s linear 200ms;
+}
+
+.sheet.is-open {
+  visibility: visible;
+  transition: none;
+}
+
+.sheet__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.is-open > .sheet__scrim {
+  opacity: 1;
+}
+
+.sheet__panel {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px max(env(safe-area-inset-bottom), 16px);
+  border-radius: 28px 28px 0 0;
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+  transform: translateY(100%);
+  transition: transform 180ms ease-in;
+}
+
+.is-open > .sheet__panel {
+  transform: none;
+  transition: transform 300ms var(--ease-out), opacity 160ms ease;
+}
+
+.sheet.is-covered > .sheet__panel {
+  opacity: 0;
+  transform: translateY(24px);
+  visibility: hidden;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms;
+}
+
+.sheet.is-stacked > .sheet__scrim {
+  background: transparent;
+}
+
+/* Column groups: one column on phones; side by side in short landscape windows (below). */
+.sheet__col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 600px) and (min-height: 600px) {
+  .sheet {
+    justify-content: center;
+    padding-bottom: 12px;
+  }
+  .sheet__panel {
+    border-radius: 28px;
+    padding-bottom: 18px;
+  }
+}
+
+.sheet h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+/* Sticky: the Back button stays on screen however far the sheet scrolls (an installed iOS app
+   has no back gesture). It covers the panel's top padding, so content slides under it cleanly. */
+.sheet__head {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -16px -16px 0;
+  padding: 16px 16px 6px;
+  background: var(--surface);
+}
+
+.sheet__head h2 {
+  flex: 1;
+}
+
+.sheet__count {
+  color: var(--ink-mute);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Wordmark: seven gummy letters in the seven tile colours; the dot of the i is a star tile. */
+
+.wordmark.wordmark {
+  align-self: center;
+  display: inline-flex;
+  padding: 0.1em 0.1em 0.12em;
+  font-size: 46px;
+  line-height: 1;
+  letter-spacing: -0.015em;
+  isolation: isolate;
+}
+
+.wordmark__l {
+  position: relative;
+  display: inline-block;
+  color: var(--h);
+  transform: rotate(var(--r)) translateY(var(--y, 0));
+}
+
+.wordmark__l::before,
+.wordmark__l::after {
+  content: attr(data-l);
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(0.075em);
+}
+
+.wordmark__l::after {
+  z-index: -1;
+  color: color-mix(in oklab, var(--h) 62%, #1a0624);
+  -webkit-text-stroke: 0.035em color-mix(in oklab, var(--h) 62%, #1a0624);
+}
+
+.wordmark__l::before {
+  z-index: -2;
+  color: var(--logo-ink);
+  -webkit-text-stroke: 0.16em var(--logo-ink);
+}
+
+.wordmark__face {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--h) 55%, #fff) 0 22%, var(--h) 36%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.wordmark__dot {
+  position: absolute;
+  left: 50%;
+  top: 0.02em;
+  width: 0.27em;
+  height: 0.27em;
+  color: var(--tile-3);
+  transform: translate(-46%, -42%) rotate(10deg);
+}
+
+.wordmark__l:nth-child(1) { --h: var(--tile-1); --r: -6deg; }
+.wordmark__l:nth-child(2) { --h: var(--tile-2); --r: 4deg; --y: 0.03em; }
+.wordmark__l:nth-child(3) { --h: var(--tile-3); --r: -3deg; }
+.wordmark__l:nth-child(4) { --h: var(--tile-4); --r: 5deg; --y: 0.02em; }
+.wordmark__l:nth-child(5) { --h: var(--tile-5); --r: -4deg; }
+.wordmark__l:nth-child(6) { --h: var(--tile-6); --r: 3deg; --y: 0.03em; }
+.wordmark__l:nth-child(7) { --h: var(--tile-7); --r: -5deg; }
+
+/* ------------------------------------------------------------------------------------------------
+   Menu */
+
+.confirm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--surface-2);
+}
+
+.confirm .btn {
+  min-height: 48px;
+  padding: 6px 10px;
+  font-size: 19px;
+}
+
+.confirm p {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+}
+
+/* The confirm buttons ignore taps for a moment so the tap that opened them cannot land on one. */
+.confirm.is-arming button {
+  pointer-events: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface-2);
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.item:active {
+  transform: translateY(2px);
+}
+
+.item__icon {
+  font-size: 26px;
+  color: var(--tile-5);
+}
+
+#m-trophies .item__icon {
+  color: var(--star);
+}
+
+.item__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.item small {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--streak);
+}
+
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.tg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+.tg .i {
+  font-size: 24px;
+}
+
+/* the on/off lamp keeps the state readable without relying on colour alone */
+.tg::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.tg[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.tg[aria-checked="true"]::after {
+  background: currentColor;
+}
+
+.links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: -4px 0 0;
+}
+
+.link {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Results */
+
+.results {
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  overflow-x: hidden;
+}
+
+.results > .sheet__col {
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.results__mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.results__title {
+  color: var(--ink-mute);
+}
+
+.results__score {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 68px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 4px 0 var(--line);
+}
+
+.results__best {
+  margin: 0;
+  color: var(--ink-mute);
+}
+
+.results.is-best .results__title {
+  padding: 4px 16px;
+  border-radius: 12px;
+  background: var(--star);
+  color: var(--on-tile);
+  box-shadow: 0 3px 0 var(--star-lip);
+  animation: pop 520ms var(--ease-spring) both;
+}
+
+.results.is-best .results__score {
+  animation: pop 620ms 120ms var(--ease-spring) both;
+}
+
+.results__stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  width: 100%;
+  margin: 6px 0 4px;
+}
+
+.results__stats div {
+  padding: 8px 4px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+
+.results__stats dt {
+  font-size: 13px;
+  color: var(--ink-mute);
+}
+
+.results__stats dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.results__trophies {
+  margin: 0;
+  color: var(--ink-mute);
+}
+
+.results__trophies b {
+  color: var(--ink);
+}
+
+.results__actions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 12px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.confetti {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c);
+  animation: confetti var(--d) var(--ease-out) both;
+}
+
+@keyframes confetti {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--x), var(--y)) rotate(var(--rot)); opacity: 0; }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Trophies */
+
+.trophies {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trophies li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-mute);
+}
+
+.trophies b {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.trophies .glyph {
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.trophies .is-locked .glyph {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.trophies progress {
+  width: 80%;
+  height: 6px;
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Backup and install */
+
+.sheet__body,
+.sheet__body > .sheet__col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.code {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  word-break: break-all;
+  resize: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.msg {
+  margin: 0;
+  min-height: 1.3em;
+  text-align: center;
+}
+
+.msg.is-ok {
+  color: var(--tile-4);
+}
+
+.msg.is-err {
+  color: var(--danger);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: 17px;
+}
+
+.steps .i {
+  margin-left: 6px;
+  vertical-align: -3px;
+  color: var(--tile-5);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Short landscape windows (phones on their side): a centred card, the menu, results and backup in
+   two columns, so every primary action is on screen without scrolling. */
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .sheet {
+    justify-content: center;
+    padding: max(env(safe-area-inset-top), 8px) max(env(safe-area-inset-right), 8px) max(env(safe-area-inset-bottom), 8px) max(env(safe-area-inset-left), 8px);
+  }
+  .sheet__panel {
+    max-width: 640px;
+    padding: 12px 16px;
+    border-radius: 24px;
+  }
+  .sheet__panel--split,
+  .sheet__body--split {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+  .sheet__panel--split > .sheet__col,
+  .sheet__body--split > .sheet__col {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .sheet__head {
+    top: -12px;
+    margin: -12px -16px 0;
+    padding: 12px 16px 4px;
+  }
+  .wordmark.wordmark {
+    font-size: 40px;
+  }
+  .item {
+    min-height: 52px;
+  }
+  .tg {
+    min-height: 56px;
+  }
+  .links {
+    margin: -6px 0 -8px;
+  }
+  .results__score {
+    font-size: 56px;
+  }
+  .results__stats {
+    margin-top: 0;
+  }
+  .sheet__body--split {
+    align-items: flex-start;
+  }
+  .sheet__body,
+  .sheet__body > .sheet__col {
+    gap: 8px;
+  }
+  .sheet__body label {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .code {
+    height: 4.4em;
+    padding-block: 6px;
+    font-size: 12px;
+  }
+}
