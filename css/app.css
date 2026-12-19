@@ -1,6 +1,6 @@
 /* Brickle — play screen: frame, HUD, coach, shared buttons, toasts.
    The canvas fills the column; the HUD is laid over it. `.band` is the free space below it, and
-   ui.getStageInsets() reports its edges so the renderer centres board + tray inside it. */
+   ui.getStageInsets() reports its edges so the renderer lays board + tray out inside it. */
 
 *,
 *::before,
@@ -111,11 +111,10 @@ svg.i {
   touch-action: none;
 }
 
-/* Top bar · spacer · HUD · band, down to the bottom safe area. The top bar (best score, menu
-   button) stays at the top of the screen; the score sits lower, just above the board. The band
-   wants the portrait board+tray ratio and gives way first when height is short. Spare height goes
-   3 : 2 to the spacer and the band; the renderer centres board + tray in the band, so the score
-   stays close above the board and the tray sits low, where a thumb rests. */
+/* Top bar · HUD · band, down to the bottom safe area. The top bar (best score, menu button) is at
+   the top of the screen, the score right under it, and the band takes everything below. The
+   renderer puts the board at the top of the band, so it sits high on the screen directly under the
+   score, and centres the tray pieces in the space under the board. */
 .frame {
   position: absolute;
   inset: 0;
@@ -125,13 +124,7 @@ svg.i {
   pointer-events: none;
 }
 
-.frame::before {
-  content: "";
-  flex: 3 1 0;
-}
-
 .topbar {
-  order: -1; /* above the spacer */
   flex: none;
   display: flex;
   align-items: center;
@@ -146,7 +139,7 @@ svg.i {
 
 .band {
   position: relative;
-  flex: 2 1 auto;
+  flex: 1 1 auto;
   width: 100%;
   aspect-ratio: 1 / 1.42;
   min-height: 160px;
@@ -174,7 +167,7 @@ svg.i {
   /* tray pitch: TRAY_RATIO, the slot width, the 12px edge/gap rule (TRAY_EDGE_PX), the height */
   --tcell: max(var(--snap), round(down, min(var(--cell) * 0.56, var(--tray-w) * 0.88 / 15, (var(--w) - 48px) / 15, var(--room) * 0.82 / 5), var(--snap)));
   --cluster: calc(var(--size) + 0.5 * var(--pad) + min(var(--room), var(--tcell) * 5 / 0.82));
-  --y: max(min((var(--bh) - var(--cluster)) / 2, var(--bh) - var(--cluster)), min(var(--pad), max(0px, var(--bh) - var(--cluster))));
+  --y: min(var(--pad), max(0px, var(--bh) - var(--cluster)));
   --x: round((var(--w) - var(--size)) / 2, var(--snap));
   --f: round(var(--cell) * 0.17, var(--snap));
   position: absolute;
@@ -464,11 +457,7 @@ svg.i {
     /* board + tray cluster (~0.92 × height) plus a gutter each side, so the HUD stays near */
     max-width: calc(92dvh + 400px);
   }
-  .frame::before {
-    display: none;
-  }
   .band {
-    flex: 1 1 auto;
     aspect-ratio: auto;
   }
   /* The top bar spans the window over both gutters; the score column hangs under the best. */

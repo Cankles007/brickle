@@ -171,10 +171,11 @@ const INSETS = [
   (h) => ({ top: 60.5, bottom: 34.25 }),
 ];
 
-// The visible cluster's bottom: the 5x5 box tray pieces are centred in (as pieceOriginInSlot).
-function clusterBottom(L) {
+// The 5x5 box tray pieces are centred in (as pieceOriginInSlot): [top, bottom].
+function trayBox(L) {
   const s = L.tray.slots[0];
-  return s.y + Math.min(s.height, (5 * s.cell) / (1 - 0.06 * 3));
+  const boxH = Math.min(s.height, (5 * s.cell) / (1 - 0.06 * 3));
+  return [L.tray.boxY, L.tray.boxY + boxH];
 }
 
 test('zero insets reproduce the legacy layout exactly', () => {
@@ -212,15 +213,21 @@ for (const [w, h, dpr] of VIEWPORTS) {
       assert.ok(Math.abs(t.y + t.height - bandBottom) < EPS, 'tray ends at the band bottom');
       const tc = t.slots[0].cell;
       assert.ok(tc > 0 && tc < b.cell && tc >= b.cell * 0.3, 'tray pitch sane');
-      // The visible cluster fits in the band and is centred in it (unless clamped by the padding).
-      const top = b.y - bandTop;
-      const bottom = bandBottom - clusterBottom(L);
-      assert.ok(bottom >= -EPS, `cluster inside the band (${bottom})`);
-      // Centred, except that the board keeps its frame padding below the top inset when the band is
-      // tight (the cluster then sits as high as that allows).
+      // The board sits at the top of the band, one frame padding under the top inset.
       const pad = Math.min(28, Math.max(8, Math.min(w, bandBottom - bandTop) * 0.04));
-      const clamped = Math.abs(top - pad) <= 1 / dpr + 1e-6 && bottom < top;
-      if (!clamped) assert.ok(Math.abs(top - bottom) <= 1 / dpr + 1e-6, `centred (${top} vs ${bottom})`);
+      assert.ok(Math.abs(b.y - bandTop - pad) <= 1 / dpr + 1e-6, `board at the band top (${b.y - bandTop} vs ${pad})`);
+      // The tray pieces' box is inside the tray, between the board and the band bottom, and
+      // centred there: level, or lower by at most half the bottom inset (the empty safe area).
+      const [boxTop, boxBottom] = trayBox(L);
+      const above = boxTop - t.y;
+      const below = bandBottom - boxBottom;
+      assert.ok(above >= -EPS && below >= -EPS, `tray box inside the tray (${above}, ${below})`);
+      const lean = above - below;
+      assert.ok(lean >= -EPS && lean <= Math.min(n.bottom, 48) * 0.5 + EPS || below < EPS, `tray box centred (${above} vs ${below})`);
+      const mid = pieceOriginInSlot(L, 1, piece(5, 5));
+      // (pieces also keep 12px clear of the canvas bottom, which can lift them when there is no inset)
+      const wantY = Math.min(boxTop + (boxBottom - boxTop - 5 * tc) / 2, h - 12 - 5 * tc);
+      assert.ok(Math.abs(mid.y - wantY) <= 1 / dpr + 1e-6, `pieces drawn in the box (${mid.y} vs ${wantY})`);
       // Every piece size still fits its slot.
       for (let i = 0; i < TRAY_SIZE; i++) {
         const s = t.slots[i];

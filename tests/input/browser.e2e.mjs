@@ -677,7 +677,8 @@ describe('viewport height change mid-drag (address bar)', () => {
           await h.page.setViewportSize({ width: 390, height: 844 + dh });
           await frames(h.page, 4);
           const L1 = (await geometry(h.page)).L;
-          assert.notEqual(L1.board.y, L0.board.y, 'precondition: the board moved');
+          // The board is pinned under the HUD, so only the tray under it moves with the height.
+          assert.notEqual(L1.tray.boxY, L0.tray.boxY, 'precondition: the layout changed');
           const st = await state(h.page);
           assert.ok(!st.hooks.some((x) => x[0] === 'cancel'), `dh ${dh}: drag kept (${JSON.stringify(st.hooks)})`);
           const ghost = st.lastDrag;

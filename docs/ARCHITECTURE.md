@@ -61,7 +61,9 @@ A backup code (menu → Back up progress) carries everything to another device.
 
 The canvas covers the whole game column; the HUD is DOM laid over it, and the renderer keeps the
 board and tray inside the insets the UI reports. The best score (left) and the pause/menu button
-(right) sit at the top of the screen; the score is lower, centred above the board.
+(right) sit at the top of the screen with the score right under them. The board sits high, directly
+under the score, and the tray pieces are centred in the space between the board and the bottom of
+the screen; the whole of that space is the tray's touch area.
 
 Tiles fill their whole grid cell. Touching squares never show the board between them: a corner is
 rounded only where both of its sides face empty board, and touching squares of one colour are
