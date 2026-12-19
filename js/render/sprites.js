@@ -1,5 +1,6 @@
 // Offscreen sprites for tiles, sockets and stars, cached per hue/size so frames only blit.
-// A sprite covers one full cell pitch (tile inset inside it) at device-pixel resolution.
+// A sprite covers one full cell pitch at device-pixel resolution. Tiles fill the whole pitch, so the
+// squares of a shape touch with no board showing between them; only empty sockets are inset.
 
 import { mix, rgba } from './theme.js';
 
@@ -7,11 +8,19 @@ export const HUE_EMPTY = 0; // empty board socket
 export const HUE_DIM = 8; // greyed tile: unplaceable tray piece, game-over fill
 export const HUE_WHITE = 9; // white tile silhouette, for flashes and highlights
 
-/** Tile geometry inside a cell of `p` px. Shared with the renderer for outlines. */
-export function tileGeom(p) {
+/** Empty-socket geometry inside a cell of `p` px: a rounded well with a margin around it. */
+export function socketGeom(p) {
   const m = Math.max(1, p * 0.05);
   const tw = p - m * 2;
-  return { m, tw, r: tw * 0.25, lip: Math.max(1, tw * 0.13) };
+  return { m, tw, r: tw * 0.25 };
+}
+
+/**
+ * Tile geometry inside a cell of `p` px: the full square, edge to edge. `lip` is the darker band
+ * along the bottom, `edge` the width of the bevel strips that keep touching squares readable.
+ */
+export function tileGeom(p) {
+  return { lip: Math.max(1, Math.round(p * 0.13)), edge: Math.max(1, Math.round(p * 0.045)) };
 }
 
 export function roundRectPath(ctx, x, y, w, h, r) {
@@ -97,7 +106,7 @@ export function createSprites() {
   function buildSocket(p) {
     const c = makeCanvas(p, p);
     const ctx = c.getContext('2d');
-    const { m, tw, r } = tileGeom(p);
+    const { m, tw, r } = socketGeom(p);
     roundRectPath(ctx, m, m, tw, tw, r);
     ctx.fillStyle = theme.cellEmpty;
     ctx.fill();
@@ -119,48 +128,46 @@ export function createSprites() {
   function buildTile(hue, star, p) {
     const c = makeCanvas(p, p);
     const ctx = c.getContext('2d');
-    const { m, tw, r, lip } = tileGeom(p);
+    const { lip, edge } = tileGeom(p);
     if (hue === HUE_WHITE) {
-      roundRectPath(ctx, m, m, tw, tw, r);
       ctx.fillStyle = '#fff';
-      ctx.fill();
+      ctx.fillRect(0, 0, p, p);
       return c;
     }
     const face = faceColor(hue);
-    const lipColor = mix(face, DEEP, hue === HUE_DIM ? 0.22 : 0.34);
-    // Base lip: the whole tile in the darker shade; the face sits on top of it.
-    roundRectPath(ctx, m, m, tw, tw, r);
+    const dim = hue === HUE_DIM;
+    const lipColor = mix(face, DEEP, dim ? 0.22 : 0.34);
+    const fh = p - lip;
+    // Lip: a darker band along the bottom; the face sits above it.
     ctx.fillStyle = lipColor;
-    ctx.fill();
-    const fh = tw - lip;
-    roundRectPath(ctx, m, m, tw, fh, r);
+    ctx.fillRect(0, fh, p, lip);
     ctx.fillStyle = face;
-    ctx.fill();
+    ctx.fillRect(0, 0, p, fh);
     // A gentle lighter band along the top of the face (soft, not a bevel).
-    ctx.save();
-    roundRectPath(ctx, m, m, tw, fh, r);
-    ctx.clip();
-    const g = ctx.createLinearGradient(0, m, 0, m + fh);
+    const g = ctx.createLinearGradient(0, 0, 0, fh);
     g.addColorStop(0, 'rgba(255,255,255,0.20)');
     g.addColorStop(0.45, 'rgba(255,255,255,0)');
     g.addColorStop(1, 'rgba(0,0,0,0.04)');
     ctx.fillStyle = g;
-    ctx.fillRect(m, m, tw, fh);
-    ctx.restore();
+    ctx.fillRect(0, 0, p, fh);
+    // Edge strips: light along the top and left, shaded along the right. Squares that touch stay
+    // countable without any gap between them.
+    ctx.fillStyle = dim ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.30)';
+    ctx.fillRect(0, 0, p, edge);
+    ctx.fillRect(0, edge, edge, fh - edge);
+    ctx.fillStyle = rgba(DEEP, dim ? 0.16 : 0.24);
+    ctx.fillRect(p - edge, edge, edge, p - edge);
     // Gummy sheen: a soft capsule near the top-left.
-    if (hue !== HUE_DIM) {
+    if (!dim) {
       ctx.fillStyle = 'rgba(255,255,255,0.42)';
-      roundRectPath(ctx, m + tw * 0.15, m + tw * 0.1, tw * 0.42, tw * 0.12, tw * 0.06);
+      roundRectPath(ctx, p * 0.17, p * 0.14, p * 0.38, p * 0.11, p * 0.055);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.42)';
       ctx.beginPath();
-      ctx.arc(m + tw * 0.68, m + tw * 0.16, tw * 0.06, 0, Math.PI * 2);
+      ctx.arc(p * 0.67, p * 0.195, p * 0.055, 0, Math.PI * 2);
       ctx.fill();
     }
     if (star) {
-      const cx = m + tw / 2;
-      const cy = m + fh / 2 + tw * 0.04;
-      drawStar(ctx, theme, cx, cy, tw * 0.3, tw, rgba(lipColor, 0.7));
+      drawStar(ctx, theme, p / 2, fh / 2 + p * 0.04, p * 0.28, p * 0.92, rgba(lipColor, 0.7));
     }
     return c;
   }
@@ -193,8 +200,8 @@ export function createSprites() {
     },
     /**
      * Outline sprites for the ghost / hint (cached instead of stroking paths every frame).
-     * kind 0: filled silhouette inset by half the rim; kind 1: that rim (width `lwPx`);
-     * kind 2: rim centred on the tile edge (hint outline). Numeric cache key: no strings per call.
+     * kind 0: the filled square; kind 1 and 2: a rim of width `lwPx` just inside its edge.
+     * Squares are full cells, like tiles. Numeric cache key: no strings per call.
      */
     outline(kind, colorIndex, color, p, lwPx) {
       const px = Math.max(1, Math.round(p));
@@ -204,20 +211,11 @@ export function createSprites() {
       if (!s) {
         s = makeCanvas(px, px);
         const g = s.getContext('2d');
-        const { m, tw, r } = tileGeom(px);
         g.fillStyle = color;
         g.strokeStyle = color;
         g.lineWidth = lw;
-        if (kind === 0) {
-          roundRectPath(g, m + lw / 2, m + lw / 2, tw - lw, tw - lw, r - lw / 2);
-          g.fill();
-        } else if (kind === 1) {
-          roundRectPath(g, m + lw / 2, m + lw / 2, tw - lw, tw - lw, r - lw / 2);
-          g.stroke();
-        } else {
-          roundRectPath(g, m, m, tw, tw, r);
-          g.stroke();
-        }
+        if (kind === 0) g.fillRect(0, 0, px, px);
+        else g.strokeRect(lw / 2, lw / 2, px - lw, px - lw);
         cache.set(key, s);
       }
       return s;
@@ -246,7 +244,6 @@ export function createSprites() {
       c.width = w;
       c.height = h;
       const ctx = c.getContext('2d');
-      const { m, tw, r } = tileGeom(cellPx);
       // Draw the shapes far off-canvas and keep only their shadow.
       const off = c.width + 50;
       ctx.shadowColor = theme.dark ? 'rgba(4,0,12,0.8)' : 'rgba(90,45,20,0.42)';
@@ -254,8 +251,7 @@ export function createSprites() {
       ctx.shadowOffsetX = off;
       ctx.fillStyle = '#000';
       for (const [dr, dc] of piece.cells) {
-        roundRectPath(ctx, pad + dc * cellPx + m - off, pad + dr * cellPx + m, tw, tw, r);
-        ctx.fill();
+        ctx.fillRect(pad + dc * cellPx - off, pad + dr * cellPx, cellPx, cellPx);
       }
       return { canvas: c, pad };
     },

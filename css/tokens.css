@@ -39,18 +39,18 @@
   --board-bg: #231A33;
   --cell-empty: #2F2445;
   --cell-empty-edge: #3A2D55;
-  --tile-1: #FF4D6D;
-  --tile-2: #FF8A3D;
-  --tile-3: #FFD23F;
-  --tile-4: #3DDC97;
-  --tile-5: #3FA9FF;
-  --tile-6: #9B6BFF;
-  --tile-7: #FF7AD9;
+  --tile-1: #D71332;
+  --tile-2: #FB7813;
+  --tile-3: #FBE533;
+  --tile-4: #0EB562;
+  --tile-5: #66F0F4;
+  --tile-6: #4888F4;
+  --tile-7: #EC1ACD;
 
   /* UI-only tokens (not read by the renderer) */
   --on-tile: #22113A;
   --ink-mute: #B9A9CF;         /* small secondary text: ink-soft, darkened in day for 4.5:1 on surface-2 */
-  --streak: #FF8A3D;
+  --streak: #FB7813;
   --logo-ink: #140E1F;         /* wordmark outline */
   --scrim: rgba(12, 8, 20, 0.62);
   --panel-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
@@ -82,13 +82,13 @@
   --board-bg: #F6E3C8;
   --cell-empty: #EED6B5;
   --cell-empty-edge: #E4C8A0;
-  --tile-1: #F2355B;
-  --tile-2: #F57A22;
-  --tile-3: #F2B90F;
-  --tile-4: #1FBF7C;
-  --tile-5: #1E90F0;
-  --tile-6: #8353F0;
-  --tile-7: #F25CC4;
+  --tile-1: #D01030;
+  --tile-2: #F06A0A;
+  --tile-3: #F2B705;
+  --tile-4: #0A9E55;
+  --tile-5: #14B8D4;
+  --tile-6: #2E6BE8;
+  --tile-7: #D916B8;
 
   --logo-ink: #2B1B3D;
   --ink-mute: #6B5982;
@@ -116,13 +116,13 @@
     --board-bg: #F6E3C8;
     --cell-empty: #EED6B5;
     --cell-empty-edge: #E4C8A0;
-    --tile-1: #F2355B;
-    --tile-2: #F57A22;
-    --tile-3: #F2B90F;
-    --tile-4: #1FBF7C;
-    --tile-5: #1E90F0;
-    --tile-6: #8353F0;
-    --tile-7: #F25CC4;
+    --tile-1: #D01030;
+    --tile-2: #F06A0A;
+    --tile-3: #F2B705;
+    --tile-4: #0A9E55;
+    --tile-5: #14B8D4;
+    --tile-6: #2E6BE8;
+    --tile-7: #D916B8;
 
     --logo-ink: #2B1B3D;
     --ink-mute: #6B5982;

@@ -7,13 +7,13 @@ const NIGHT = {
   bg: '#1B1426', surface: '#261C36', surface2: '#32264A', ink: '#FFF6E9', inkSoft: '#B9A9CF',
   line: '#3E3058', accent: '#FFB52E', accentInk: '#2A1800', star: '#FFD84A', danger: '#FF5D73',
   boardBg: '#231A33', cellEmpty: '#2F2445', cellEmptyEdge: '#3A2D55',
-  tiles: ['#FF4D6D', '#FF8A3D', '#FFD23F', '#3DDC97', '#3FA9FF', '#9B6BFF', '#FF7AD9'],
+  tiles: ['#D71332', '#FB7813', '#FBE533', '#0EB562', '#66F0F4', '#4888F4', '#EC1ACD'],
 };
 const DAY = {
   bg: '#FFF4E4', surface: '#FFFFFF', surface2: '#FBE8CF', ink: '#2B1B3D', inkSoft: '#7A6890',
   line: '#EBD5B8', accent: '#7A3FF2', accentInk: '#FFFFFF', star: '#F5B400', danger: '#E03A55',
   boardBg: '#F6E3C8', cellEmpty: '#EED6B5', cellEmptyEdge: '#E4C8A0',
-  tiles: ['#F2355B', '#F57A22', '#F2B90F', '#1FBF7C', '#1E90F0', '#8353F0', '#F25CC4'],
+  tiles: ['#D01030', '#F06A0A', '#F2B705', '#0A9E55', '#14B8D4', '#2E6BE8', '#D916B8'],
 };
 export const FALLBACK_THEMES = { night: NIGHT, day: DAY };
 
