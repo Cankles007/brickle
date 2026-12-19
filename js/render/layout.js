@@ -11,8 +11,8 @@ import { BOARD_SIZE, TRAY_SIZE } from '../core/constants.js';
  * @typedef {{
  *   width: number, height: number, dpr: number, insets: Insets,
  *   board: { x: number, y: number, size: number, cell: number },
- *   tray: { x: number, y: number, width: number, height: number, slots: SlotRect[] }
- * }} Layout
+ *   tray: { x: number, y: number, width: number, height: number, slots: SlotRect[], boxY?: number }
+ * }} Layout  tray.boxY: top of the 5-cell box the tray pieces are centred in (the slot top when absent)
  */
 
 // Longest side of any shape's bounding box; every piece must fit its slot at tray pitch.
@@ -60,10 +60,10 @@ export function normalizeInsets(insets, h) {
 /**
  * Board on top, tray of TRAY_SIZE slots underneath.
  *
- * With insets (CSS px the HUD and the action bar cover at the canvas's top and bottom), the board +
- * tray cluster is centred vertically in the free band between them and the tray's touch area ends at
- * the band's bottom. With zero insets the layout is exactly the original one (board near the top,
- * tray to the canvas bottom).
+ * With insets (CSS px the HUD covers at the canvas's top and the safe area at its bottom), the board
+ * sits at the top of the free band between them, right under the score; the tray's touch area runs
+ * from under the board to the band's bottom and its pieces are centred in that space. With zero
+ * insets the layout is exactly the original one (board near the top, tray to the canvas bottom).
  * @param {number} width  canvas CSS width
  * @param {number} height canvas CSS height
  * @param {number} [dpr]
@@ -140,7 +140,14 @@ function edgeFitH(trayH, belowPx) {
   return Math.max(0, trayH - need) * (1 - SLOT_MARGIN * 1.5) / MAX_PIECE_SPAN;
 }
 
-/** Layout inside the band [insets.top, h - insets.bottom], cluster centred vertically. */
+// Share of the bottom inset (up to this many px of it) that counts as free space when centring the
+// tray pieces: the safe area under the band is empty screen, so the pieces look centred between the
+// board and the screen's bottom edge rather than high in the band.
+const TRAY_INSET_SHARE = 0.5;
+const TRAY_INSET_MAX = 48;
+
+/** Layout inside the band [insets.top, h - insets.bottom]: board at the top, tray pieces centred in
+ * the space under it. */
 function bandLayout(w, h, d, ins) {
   const bandTop = ins.top;
   const bandBottom = h - ins.bottom;
@@ -165,13 +172,14 @@ function bandLayout(w, h, d, ins) {
   // The visible cluster: board, the half gap, and the 5-cell box tray pieces are centred in.
   const boxH = Math.min(roomH, (MAX_PIECE_SPAN * trayCell) / (1 - SLOT_MARGIN * 3));
   const clusterH = size + gap * 0.5 + boxH;
-  let top = bandTop + (bandH - clusterH) / 2;
-  top = Math.min(top, bandBottom - clusterH);
-  top = Math.max(top, bandTop + Math.min(pad, Math.max(0, bandH - clusterH)));
-  const boardY = snap(top, d);
+  // The board keeps its frame padding under the top inset (less only if the band cannot hold it).
+  const boardY = snap(bandTop + Math.min(pad, Math.max(0, bandH - clusterH)), d);
   const boardX = snap((w - size) / 2, d);
   const trayY = boardY + size + gap * 0.5;
   const trayH = Math.max(1, bandBottom - trayY);
+  const boxFit = Math.min(trayH, boxH);
+  const lean = Math.min(ins.bottom, TRAY_INSET_MAX) * TRAY_INSET_SHARE;
+  const boxY = trayY + Math.min(trayH - boxFit, Math.max(0, (trayH + lean - boxFit) / 2));
 
   const slots = [];
   for (let i = 0; i < TRAY_SIZE; i++) {
@@ -185,7 +193,7 @@ function bandLayout(w, h, d, ins) {
     dpr: d,
     insets: { top: ins.top, bottom: ins.bottom },
     board: { x: boardX, y: boardY, size, cell },
-    tray: { x: trayX, y: trayY, width: trayW, height: trayH, slots },
+    tray: { x: trayX, y: trayY, width: trayW, height: trayH, slots, boxY },
   };
 }
 
@@ -220,8 +228,8 @@ export function slotAtPoint(layout, x, y) {
 }
 
 /**
- * Top-left of a piece drawn centred in its slot at tray pitch.
- * The visual centre sits slightly above the slot's middle so the bottom edge stays clear.
+ * Top-left of a piece drawn centred in its slot at tray pitch: horizontally on the slot, vertically
+ * on the 5-cell box the layout placed for the tray (tray.boxY; the top of the slot without one).
  * @param {Layout} layout
  * @param {number} slotIndex
  * @param {{ rows: number, cols: number }} piece
@@ -237,7 +245,8 @@ export function pieceOriginInSlot(layout, slotIndex, piece, out) {
   // Centre on the middle of the 5×5 box the slot was sized for, so different shapes in the
   // three slots share one visual centre line.
   const boxH = Math.min(s.height, MAX_PIECE_SPAN * cell / (1 - SLOT_MARGIN * 3));
-  let cy = s.y + boxH / 2;
+  const boxY = layout.tray.boxY;
+  let cy = (boxY === undefined ? s.y : boxY) + boxH / 2;
   // Keep the whole 5×5 box clear of the canvas edges (TRAY_EDGE_PX); the computeLayout pitch makes
   // room for it, so these clamps only move the outer slots' pieces a few px inward.
   const half = (MAX_PIECE_SPAN * cell) / 2;
