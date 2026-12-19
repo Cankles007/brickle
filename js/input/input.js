@@ -7,7 +7,7 @@ const DEPS = Object.freeze({ slotAtPoint, pieceOriginInSlot, canPlace, validPlac
 
 /**
  * @param {Parameters<typeof createInputWith>[1]} opts see docs/ARCHITECTURE.md › Input
- * @returns {{ setSwapMode(on: boolean): void, cancel(): void, destroy(): void }}
+ * @returns {{ cancel(): void, destroy(): void }}
  */
 export function createInput(opts) {
   return createInputWith(DEPS, opts);

@@ -12,12 +12,12 @@
 // Internally the board is a bitboard: one byte per row, bit c = column c. That keeps the
 // fairness search (up to 3 levels of placements with clears) far below a millisecond typically.
 
-import { BOARD_SIZE, TRAY_SIZE, HUE_COUNT, STAR_CHANCE } from './constants.js';
+import { BOARD_SIZE, TRAY_SIZE, HUE_COUNT } from './constants.js';
 import { SHAPES } from './shapes.js';
 
 /** @typedef {import('./board.js').Board} Board */
 /** @typedef {{ uid: number, shapeId: string, hue: number, cells: [number, number][], rows: number,
- *              cols: number, star: number }} Piece */
+ *              cols: number }} Piece */
 /** @typedef {import('./rng.js').Rng} Rng */
 
 const N = BOARD_SIZE;
@@ -161,13 +161,12 @@ export function isTraySolvable(board, pieces, budget = 200000) {
 // saturates at once for good players and barely moves for a kid. Placements tick at the same rate
 // for everyone, so the same game length means the same pressure, and better play lasts longer.
 //
-// One clock, three levers that come in one after another (tuned with tools/simulate.mjs):
+// One clock, two levers that come in one after another (tuned with tools/simulate.mjs):
 //  1. the piece mix blends from a generous, board-aware set into a blind set of big awkward
 //     shapes, and helper pieces fade out (smoothstep over the ramp: slow start, slow finish);
 //  2. after STRICT_TURNS the "all three placeable in some order" guarantee is dropped for a
 //     growing share of trays (difficulty²); such trays still only hold pieces that fit the board
-//     as dealt, so every piece could have been played;
-//  3. overdrive (difficulty > 1): stars, i.e. Swaps, get scarcer, so even flawless play ends.
+//     as dealt, so every piece could have been played.
 
 /** Placements at the start of every game with zero difficulty. */
 export const GRACE_TURNS = 40;
@@ -175,8 +174,6 @@ export const GRACE_TURNS = 40;
 export const RAMP_TURNS = 500;
 /** Every tray dealt before this many placements is fully placeable in some order. */
 export const STRICT_TURNS = 100;
-/** In overdrive the star rate falls linearly, over one more ramp, to this fraction of STAR_CHANCE. */
-const STAR_FLOOR = 0.4;
 
 /**
  * Difficulty for a game that has made `turn` placements: 0 for the first GRACE_TURNS, then
@@ -198,16 +195,6 @@ export function relaxChance(turn) {
   if (!(turn >= STRICT_TURNS)) return 0;
   const d = difficultyFor(turn);
   return Math.min(1, d * d);
-}
-
-/**
- * Chance that a dealt piece carries a star at `turn`: STAR_CHANCE until difficulty 1, then
- * falling linearly to STAR_FLOOR × STAR_CHANCE over the next RAMP_TURNS placements.
- * @param {number} turn
- */
-export function starChanceFor(turn) {
-  const over = clamp(difficultyFor(turn) - 1, 0, 1);
-  return STAR_CHANCE * (1 - (1 - STAR_FLOOR) * over);
 }
 
 function clamp(x, lo, hi) {
@@ -342,9 +329,8 @@ function shuffleInPlace(rng, arr) {
   return arr;
 }
 
-/** Make a Piece from a catalogue shape. Draws the star from the rng; hue is given. */
-function makePiece(shape, uid, hue, rng, starChance = STAR_CHANCE) {
-  const star = rng.next() < starChance ? rng.int(shape.cells.length) : -1;
+/** Make a Piece from a catalogue shape. */
+function makePiece(shape, uid, hue) {
   return {
     uid,
     shapeId: shape.id,
@@ -352,7 +338,6 @@ function makePiece(shape, uid, hue, rng, starChance = STAR_CHANCE) {
     cells: shape.cells.map((c) => [c[0], c[1]]),
     rows: shape.rows,
     cols: shape.cols,
-    star,
   };
 }
 
@@ -400,27 +385,5 @@ export function dealTray(board, rng, ctx = {}) {
 
   // Three different hues per tray so pieces are easy to tell apart.
   const hues = shuffleInPlace(rng, Array.from({ length: HUE_COUNT }, (_, i) => i + 1));
-  const starChance = starChanceFor(turn);
-  return chosen.map((si, k) => makePiece(SHAPES[si], nextUid + k, hues[k % HUE_COUNT], rng, starChance));
-}
-
-/**
- * A single piece that fits `board`, chosen to be helpful (line clearers strongly favoured).
- * @param {Board} board
- * @param {Rng} rng
- * @param {number} uid
- * @returns {Piece}
- */
-export function dealRescue(board, rng, uid) {
-  const rows = boardRows(board);
-  const scratch = new Uint8Array(N);
-  const w = SHAPES.map((s, i) => {
-    const l = bestLines(rows, FAST[i], scratch);
-    if (l < 0) return 0;
-    return s.weight * (1 + 2 * l + 3 * l * l) * (s.tier === 3 ? 0.7 : 1);
-  });
-  let i = weightedIndex(rng, w);
-  if (i < 0) i = SINGLE_INDEX; // board has no empty cell: cannot happen in play
-  const hue = 1 + rng.int(HUE_COUNT);
-  return makePiece(SHAPES[i], uid, hue, rng);
+  return chosen.map((si, k) => makePiece(SHAPES[si], nextUid + k, hues[k % HUE_COUNT]));
 }

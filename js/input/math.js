@@ -32,8 +32,6 @@ export const TAP_SLOP_PX = 12;
 // them while staying well under the ~200 ms at which a still press reads as a deliberate hold. It is
 // longer than PICKUP_EASE_MS, so the lifted piece has settled by the time the ghost appears.
 export const ARM_HOLD_MS = 150;
-// A tap in swap mode may wander this far and still count.
-export const SWAP_TAP_SLOP_PX = 28;
 
 // A re-layout during a pointer drag (phone address bar / toolbar showing or hiding changes the canvas
 // height) keeps the drag when it is minor for the player: same width, height changed by at most
@@ -317,8 +315,8 @@ export function slotForKey(key, code, traySize) {
 }
 
 /** Was the pointer movement small enough to be a tap? */
-export function isTap(dx, dy, slop = TAP_SLOP_PX) {
-  return dx * dx + dy * dy <= slop * slop;
+export function isTap(dx, dy) {
+  return dx * dx + dy * dy <= TAP_SLOP_PX * TAP_SLOP_PX;
 }
 
 /**

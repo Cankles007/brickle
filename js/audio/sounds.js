@@ -16,7 +16,6 @@ export const PARTIAL_CEILING_HZ = 5000;
  * - pluck:  triangle/saw through a lowpass whose cutoff falls (soft string/pluck).
  * - pop:    one oscillator with a fast pitch glide into the note (bend > 1 drops, < 1 rises).
  * - noise:  band-passed noise burst (wooden/rubbery tap transients).
- * - sweep:  band-passed noise whose band glides (whoosh).
  * - pad:    two detuned soft oscillators, slow attack and release (music only).
  * Times in seconds; `decay` is the time to fall ~80 dB, so audible length is roughly half.
  */
@@ -36,7 +35,6 @@ export const PRESETS = {
   bubble: { voice: 'pop', wave: 'sine', attack: 0.003, decay: 0.12, bend: 0.62, bendTime: 0.05, cutoff: 0 },
   thunk: { voice: 'pop', wave: 'triangle', attack: 0.002, decay: 0.14, bend: 1.7, bendTime: 0.028, cutoff: 1600 },
   tap: { voice: 'noise', attack: 0.001, decay: 0.035, band: 1800, q: 2.2 },
-  whoosh: { voice: 'sweep', attack: 0.08, decay: 0.22, from: 450, to: 2300, q: 1.4 },
   pad: { voice: 'pad', wave: 'triangle', attack: 1.6, release: 2.2, hold: 4, detune: 6, cutoff: 950 },
 };
 
@@ -62,7 +60,7 @@ const M = (m) => midiToHz(m);
  *  whole: pre-rendered as one buffer per `wholeKey` (deterministic sounds with few variants).
  *  group: 'move' — part of one move's reward phrase. Every sound of a move starts within a tight
  *         window of the move (see plan.js); the next rewarding move fades the previous phrase out.
- *         'moment' — deliberate end-of-game / new-best / stuck cues: never truncated, never truncate.
+ *         'moment' — deliberate end-of-game / new-best cues: never truncated, never truncate.
  */
 export const SOUNDS = {
   // Picking a piece up: a small rising rubbery "bloop".
@@ -136,19 +134,6 @@ export const SOUNDS = {
     },
   },
 
-  // Stars collected: one small bell per star (up to 4), climbing.
-  star: {
-    group: 'move', maxDur: 0.6, level: 1.6,
-    build: (p) => {
-      const n = clamp(num(p?.count, 1), 1, 4);
-      const notes = [];
-      for (let i = 0; i < n; i++) {
-        notes.push({ t: i * 0.05, p: 'bell', hz: S(11 + i), g: 0.16, decay: 0.32 });
-      }
-      return notes;
-    },
-  },
-
   // Whole board cleared: an upward pluck sweep over two octaves blooming into a warm chord.
   allClear: {
     group: 'move', maxDur: 0.85, level: 1.88, duck: () => true,
@@ -165,36 +150,6 @@ export const SOUNDS = {
       );
       return notes;
     },
-  },
-
-  // Swap: a soft whoosh that lands on a pop.
-  swap: {
-    maxDur: 0.5, level: 1.88,
-    build: () => [
-      { t: 0, p: 'whoosh', hz: 0, g: 0.12 },
-      { t: 0.14, p: 'bubble', hz: S(8), g: 0.16 },
-      { t: 0.14, p: 'woodTick', hz: S(13), g: 0.04, decay: 0.08 },
-    ],
-  },
-
-  // Hint: a quick two-bell glint.
-  hint: {
-    maxDur: 0.6, level: 1.59,
-    build: () => [
-      { t: 0, p: 'bell', hz: S(9), g: 0.11, decay: 0.4 },
-      { t: 0.07, p: 'bell', hz: S(12), g: 0.09, decay: 0.45 },
-    ],
-  },
-
-  // Nothing fits but a Swap is affordable: a friendly "hm?" — falling fourth, then a little glint
-  // that points at the Swap button.
-  stuck: {
-    group: 'moment', maxDur: 0.75, level: 1.88,
-    build: () => [
-      { t: 0, p: 'softPluck', hz: S(6), g: 0.2, decay: 0.3 },
-      { t: 0.13, p: 'softPluck', hz: S(4), g: 0.18, decay: 0.38 },
-      { t: 0.28, p: 'bell', hz: S(11), g: 0.07, decay: 0.3 },
-    ],
   },
 
   // Game over: a gentle settling phrase that resolves to a warm major chord, not a "fail" sting.
@@ -257,8 +212,8 @@ export const SOUNDS = {
 };
 
 export const SFX_NAMES = /** @type {const} */ ([
-  'pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'star', 'swap', 'hint',
-  'stuck', 'gameOver', 'newBest', 'ui', 'deal', 'achievement',
+  'pickup', 'snap', 'place', 'invalid', 'clear', 'combo', 'allClear', 'gameOver', 'newBest', 'ui',
+  'deal', 'achievement',
 ]);
 
 /**

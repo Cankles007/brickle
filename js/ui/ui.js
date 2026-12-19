@@ -1,9 +1,8 @@
 // Brickle UI: the DOM around the canvas (see docs/ARCHITECTURE.md → "UI", as revised for the
 // simplification pass). The board is the product: launch goes straight to it, one menu sheet holds
-// everything else, and the HUD only shows score, best, stars and a combo while one is running.
+// everything else, and the HUD only shows score, best and a combo while one is running.
 // Never touches game rules: everything goes through `actions`; it reacts to events and state.
 
-import { SWAP_COST, HINT_COST } from '../core/constants.js';
 import { createHud } from './hud.js';
 import { createCoach } from './coach.js';
 import { formatNumber, formatDateKey, resultStats, resultCopy, milestoneCrossed, plural, savedScore, easeOutCubic } from './format.js';
@@ -16,6 +15,7 @@ const SHEET_Z = 40; // sheets stack upwards from here, one step per level (css/s
 const TOAST_MS = 2200; // a trophy toast on its own
 const TOAST_QUEUED_MS = 1500; // ...when more are waiting behind it
 const TOAST_OUT_MS = 200;
+const INFO_MS = 2600; // a plain-text toast
 const CONFIRM_ARM_MS = 450;
 const CONFETTI = ['--tile-1', '--tile-2', '--tile-3', '--tile-4', '--tile-5', '--tile-6', '--tile-7', '--star'];
 
@@ -48,7 +48,6 @@ export function createUI({ meta, getState, actions, getLayout }) {
   const hud = createHud({ reducedMotion });
   const coach = createCoach({
     layer: $('coach'),
-    tip: $('tip'),
     getLayout,
     getState,
     suggest: () => (actions.suggestMove ? actions.suggestMove() : null),
@@ -613,23 +612,24 @@ export function createUI({ meta, getState, actions, getLayout }) {
   let toastTimer = 0;
 
   /**
-   * Trophy unlocks get a small toast in the HUD's lower row, one at a time (the rest wait their
-   * turn); any other message becomes a one-line tip above the power-up bar.
+   * Toasts sit in the HUD's lower row, one at a time (the rest wait their turn): trophy unlocks with
+   * their icon, any other message as one plain line of text.
    * @param {string} message
    * @param {{ kind?: string, achievement?: { title?: string, icon?: string }, duration?: number }} [opts]
    */
   function toast(message, opts = {}) {
+    // A sheet is up: it covers the HUD, and the results sheet lists the game's new trophies.
+    if (stack.length) return;
     const ach = opts.achievement || null;
     if ((opts.kind || (ach ? 'achievement' : 'info')) !== 'achievement') {
-      coach.say(String(message), opts.duration || 2600);
-      return;
+      toastQueue.push({ icon: '', text: String(message), duration: opts.duration || INFO_MS });
+    } else {
+      toastQueue.push({
+        icon: ach && isGlyph(ach.icon) ? ach.icon : '🏆',
+        text: `Trophy: ${(ach && ach.title) || message}`,
+        duration: opts.duration || 0,
+      });
     }
-    if (stack.length) return; // a sheet is up: the results sheet lists the game's new trophies
-    toastQueue.push({
-      icon: ach && isGlyph(ach.icon) ? ach.icon : '🏆',
-      text: `Trophy: ${(ach && ach.title) || message}`,
-      duration: opts.duration || 0,
-    });
     if (!toastEl) nextToast();
   }
 
@@ -640,13 +640,16 @@ export function createUI({ meta, getState, actions, getLayout }) {
       return;
     }
     const el = doc.createElement('p');
-    el.className = 'toast';
-    const icon = doc.createElement('b');
-    icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = t.icon;
+    el.className = t.icon ? 'toast' : 'toast toast--text';
+    if (t.icon) {
+      const icon = doc.createElement('b');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = t.icon;
+      el.appendChild(icon);
+    }
     const text = doc.createElement('span');
     text.textContent = t.text;
-    el.append(icon, text);
+    el.appendChild(text);
     toastsEl.appendChild(el);
     toastEl = el;
     hudEl.classList.add('has-toast');
@@ -685,45 +688,6 @@ export function createUI({ meta, getState, actions, getLayout }) {
   $('btn-menu').addEventListener('click', () => {
     sound('ui');
     openMenu();
-  });
-
-  let explainAt = 0;
-  function explain(button, text) {
-    hud.nope(button);
-    sound('invalid');
-    const now = performance.now();
-    if (now - explainAt < 400) return; // double taps should not restart the tip
-    explainAt = now;
-    coach.say(text, 2400);
-    announce(text);
-  }
-
-  $('btn-swap').addEventListener('click', (ev) => {
-    const s = state();
-    if (ev.currentTarget.classList.contains('is-active')) {
-      safe(() => actions.cancelSwap());
-      return;
-    }
-    if (!s || s.status !== 'playing') return;
-    if (s.stars < SWAP_COST) {
-      explain(ev.currentTarget, `Swap needs ${SWAP_COST} stars. Clear ★ blocks to earn them!`);
-      return;
-    }
-    safe(() => actions.requestSwap());
-  });
-
-  $('btn-hint').addEventListener('click', (ev) => {
-    const s = state();
-    if (!s || s.status !== 'playing') return;
-    if (s.stuck) {
-      explain(ev.currentTarget, 'No block fits. Try a Swap!');
-      return;
-    }
-    if (s.stars < HINT_COST) {
-      explain(ev.currentTarget, 'Hint needs 1 star. Clear a ★ block to earn one!');
-      return;
-    }
-    safe(() => actions.requestHint());
   });
 
   // ---- keyboard ----------------------------------------------------------------------------
@@ -767,8 +731,8 @@ export function createUI({ meta, getState, actions, getLayout }) {
   }
 
   /**
-   * Heights (CSS px, from the canvas's top and bottom edges) covered by the HUD and the power-up
-   * bar including their margins and safe areas: everything outside the free band.
+   * Heights (CSS px, from the canvas's top and bottom edges) outside the free band: at the top the
+   * HUD with its margin and safe area, at the bottom the safe area.
    */
   function getStageInsets() {
     const t = band.offsetTop;
@@ -806,7 +770,6 @@ export function createUI({ meta, getState, actions, getLayout }) {
     lastScore = s ? s.score : 0;
     bestAnnounced = false;
     coach.pause();
-    coach.unsay();
     clearToasts();
     if (firstGameEver(s)) coach.begin();
     dropPlaceholder();
@@ -828,10 +791,7 @@ export function createUI({ meta, getState, actions, getLayout }) {
     if (!events || !events.length || !s) return;
     hud.update(events, s);
     for (const e of events) {
-      if (e.type === 'placed') {
-        coach.placed();
-        coach.unsay(); // a tip about the last situation ("nothing fits", "needs stars") is stale now
-      } else if (e.type === 'swap') coach.unsay();
+      if (e.type === 'placed') coach.placed();
       else if (e.type === 'score') {
         const m = milestoneCrossed(lastScore, s.score);
         if (m) announce(`${formatNumber(m)} points!`);
@@ -840,25 +800,8 @@ export function createUI({ meta, getState, actions, getLayout }) {
           announce('New best score!');
         }
         lastScore = s.score;
-      } else if (e.type === 'stars' && e.gained > 0) {
-        coach.once('stars', `Stars buy a Hint (${HINT_COST}★) or a Swap (${SWAP_COST}★)`);
-      } else if (e.type === 'stuck') {
-        announce('No block fits. Use Swap to get a new one.');
-        coach.once('stuck', 'No room! Tap Swap to trade a block', 5000);
       }
     }
-  }
-
-  function setSwapMode(on) {
-    hud.setSwapMode(on);
-    coach.setSticky(on ? 'Tap a block to swap it' : '');
-    if (on) announce('Swap: tap a block to trade it for a new one.');
-  }
-
-  function getStarTarget() {
-    const a = hud.starAnchor().getBoundingClientRect();
-    const c = canvas.getBoundingClientRect();
-    return { x: a.left + a.width / 2 - c.left, y: a.top + a.height / 2 - c.top };
   }
 
   function setInstallable(can, kind) {
@@ -889,8 +832,6 @@ export function createUI({ meta, getState, actions, getLayout }) {
     show,
     isModalOpen: () => stack.length > 0,
     toast,
-    setSwapMode,
-    getStarTarget,
     getStageInsets,
     setInstallable,
     onResize(fn) {

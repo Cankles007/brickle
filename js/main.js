@@ -1,15 +1,14 @@
-// Brickle — integration. Wires core rules, renderer, input, audio, UI, persistence, hints and the
-// PWA shell together. Each module's contract lives in docs/ARCHITECTURE.md.
+// Brickle — integration. Wires core rules, renderer, input, audio, UI, persistence and the PWA
+// shell together. Each module's contract lives in docs/ARCHITECTURE.md.
 //
 // Launch goes straight to the board: the most recent unfinished game if there is one, otherwise a
 // new Classic game. There is no home screen; the pause button opens the one menu.
-import { Game, SWAP_COST, HINT_COST } from './core/index.js';
+import { Game, BOARD_SIZE } from './core/index.js';
 import { createRenderer } from './render/index.js';
 import { createInput } from './input/index.js';
 import { createAudio } from './audio/index.js';
 import { createUI } from './ui/index.js';
 import { createMeta } from './meta/index.js';
-import { bestMove } from './ai/index.js';
 
 const MODES = ['classic', 'daily'];
 // Time the board gets to play its game-over animation before the results sheet covers it.
@@ -50,7 +49,6 @@ async function boot() {
   /** @type {Game|null} */
   let game = null;
   let dateKey = null; // set for daily games
-  let swapMode = false;
   let resultsTimer = 0;
   let wonThisGame = []; // trophies unlocked during the current game, for the results sheet
   let pristine = true; // no move made since launch or since the current game started
@@ -147,8 +145,6 @@ async function boot() {
     const state = game.state;
     const best = meta.records.bestFor(state.mode, dateKey ?? undefined);
     const safeRecord = record || { isBest: false, previousBest: best, best };
-    setSwapMode(false);
-    renderer.setHint(null);
     const finished = game;
     const won = wonThisGame;
     const finishedKey = dateKey;
@@ -193,12 +189,9 @@ async function boot() {
     wonThisGame = [];
     pristine = true;
     touched = false;
-    setSwapMode(false);
     input.cancel();
     renderer.reset();
-    renderer.setHint(null);
     ui.sync(game.state, { dateKey });
-    syncStarTarget();
     // Nothing is written here. A restored game is already in storage, and a brand-new one is
     // saved with its first move: writing an untouched board could overwrite a real game that
     // slow storage has not delivered yet.
@@ -256,13 +249,6 @@ async function boot() {
     }),
   );
 
-  function setSwapMode(on) {
-    swapMode = on;
-    renderer.setSwapMode(on);
-    input.setSwapMode(on);
-    ui.setSwapMode(on);
-  }
-
   const actions = {
     /** Classic: always a new game. Daily: today's puzzle, continued if it is unfinished. */
     start(mode) {
@@ -281,52 +267,24 @@ async function boot() {
     restart() {
       startFresh(game ? game.state.mode : 'classic');
     },
-    /** The menu is opening: drop any drag or Swap mode and make sure the game is on disk. */
+    /** The menu is opening: drop any drag and make sure the game is on disk. */
     pause() {
       input.cancel();
-      setSwapMode(false);
       saveNow();
     },
-    requestSwap() {
-      if (!playing() || ui.isModalOpen()) return;
-      if (swapMode) {
-        setSwapMode(false);
-        return;
-      }
-      if (game.state.stars < SWAP_COST) {
-        audio.play('invalid');
-        return;
-      }
-      input.cancel();
-      renderer.setHint(null);
-      setSwapMode(true);
-    },
-    cancelSwap() {
-      setSwapMode(false);
-    },
-    requestHint() {
-      if (!playing() || ui.isModalOpen()) return;
-      if (game.state.stars < HINT_COST) {
-        audio.play('invalid');
-        return;
-      }
-      const move = bestMove(game.state, { forHint: true });
-      if (!move) {
-        // Nothing fits: a hint cannot help, so do not charge for one.
-        audio.play('invalid');
-        ui.toast('No block fits. Try a Swap!');
-        return;
-      }
-      setSwapMode(false);
-      const events = game.hint();
-      dispatch(events);
-      if (!events.some((e) => e.type === 'invalid')) {
-        renderer.setHint({ trayIndex: move.trayIndex, row: move.row, col: move.col });
-      }
-    },
-    /** A good move for the first-game coach. Free: it never touches the game. */
+    /**
+     * Where the first-game coach shows a piece going: the first tray piece, at the lowest, then
+     * leftmost, cell it fits. Never touches the game.
+     */
     suggestMove() {
-      return playing() ? bestMove(game.state, { forHint: true }) : null;
+      if (!playing()) return null;
+      const trayIndex = game.state.tray.findIndex(Boolean);
+      for (let row = BOARD_SIZE - 1; row >= 0; row--) {
+        for (let col = 0; col < BOARD_SIZE; col++) {
+          if (game.canPlace(trayIndex, row, col)) return { trayIndex, row, col };
+        }
+      }
+      return null;
     },
     setSetting(key, value) {
       meta.settings.set(key, value);
@@ -373,18 +331,10 @@ async function boot() {
     actions: {
       place(trayIndex, row, col) {
         if (!playing()) return;
-        renderer.setHint(null);
         const events = game.place(trayIndex, row, col);
         if (events[0] && events[0].type === 'invalid') ui.pieceReleased();
         dispatch(events);
         return events;
-      },
-      swap(trayIndex) {
-        if (!playing()) return;
-        renderer.setHint(null);
-        const events = game.swap(trayIndex);
-        setSwapMode(false);
-        dispatch(events);
       },
     },
     isLocked: () => ui.isModalOpen() || !playing(),
@@ -408,22 +358,10 @@ async function boot() {
 
   // ---- layout and lifecycle ----------------------------------------------------------------
 
-  function syncStarTarget() {
-    try {
-      const target = ui.getStarTarget();
-      if (target && Number.isFinite(target.x) && Number.isFinite(target.y)) {
-        renderer.setStarTarget(target.x, target.y);
-      }
-    } catch {
-      /* the HUD may not be laid out yet */
-    }
-  }
-
   function handleResize() {
-    // The canvas spans the whole column; keep the board and tray in the band between HUD and bar.
+    // The canvas spans the whole column; keep the board and tray in the band the HUD leaves free.
     renderer.setInsets(ui.getStageInsets());
     renderer.resize();
-    syncStarTarget();
   }
 
   ui.onResize(handleResize);

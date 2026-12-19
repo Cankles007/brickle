@@ -55,9 +55,9 @@
   --scrim: rgba(12, 8, 20, 0.62);
   --panel-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
   --star-ink: #FFD84A;         /* star-coloured text that stays readable on --bg */
-  /* First-paint board placeholder (css/app.css .board-ph): the renderer's frame lip and socket. */
+  /* First-paint board placeholder (css/app.css .board-ph): the renderer's frame lip and grid cell. */
   --board-lip: #160F21;
-  --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%232F2445'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(8,2,20,0.32)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%233A2D55' stroke-width='2.5'/%3E%3C/svg%3E");
+  --grid-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23211832'/%3E%3Crect x='1.4' y='1.4' width='97.2' height='97.2' fill='%232F2445'/%3E%3C/svg%3E");
   color-scheme: dark;
 
   --font-display: "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif;
@@ -97,7 +97,7 @@
   --panel-shadow: 0 18px 36px rgba(110, 70, 30, 0.22);
   --star-ink: #A86A00;
   --board-lip: #DBBB97;
-  --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%23EED6B5'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(120,70,20,0.14)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%23E4C8A0' stroke-width='2.5'/%3E%3C/svg%3E");
+  --grid-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23E4C8A0'/%3E%3Crect x='1.4' y='1.4' width='97.2' height='97.2' fill='%23EED6B5'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -131,7 +131,7 @@
     --panel-shadow: 0 18px 36px rgba(110, 70, 30, 0.22);
     --star-ink: #A86A00;
     --board-lip: #DBBB97;
-    --socket: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3CclipPath id='c'%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5'/%3E%3C/clipPath%3E%3Crect x='5' y='5' width='90' height='90' rx='22.5' fill='%23EED6B5'/%3E%3Crect x='-85' y='-78.7' width='270' height='90' rx='22.5' fill='rgba(120,70,20,0.14)' clip-path='url(%23c)'/%3E%3Crect x='6.25' y='6.25' width='87.5' height='87.5' rx='22.5' fill='none' stroke='%23E4C8A0' stroke-width='2.5'/%3E%3C/svg%3E");
+    --grid-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23E4C8A0'/%3E%3Crect x='1.4' y='1.4' width='97.2' height='97.2' fill='%23EED6B5'/%3E%3C/svg%3E");
     color-scheme: light;
   }
 }

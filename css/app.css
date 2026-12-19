@@ -1,6 +1,6 @@
-/* Brickle — play screen: frame, HUD, power-up bar, coach and tips, shared buttons, toasts.
-   The canvas fills the column; the HUD and bar are laid over it. `.band` is the free space between
-   them, and ui.getStageInsets() reports its edges so the renderer centres board + tray inside it. */
+/* Brickle — play screen: frame, HUD, coach, shared buttons, toasts.
+   The canvas fills the column; the HUD is laid over it. `.band` is the free space below it, and
+   ui.getStageInsets() reports its edges so the renderer centres board + tray inside it. */
 
 *,
 *::before,
@@ -86,8 +86,7 @@ svg.i {
    Frame */
 
 .game {
-  --hud-h: 98px;
-  --bar-h: 48px;
+  --hud-h: 86px;
   position: fixed;
   inset: 0;
   display: flex;
@@ -112,31 +111,42 @@ svg.i {
   touch-action: none;
 }
 
-/* Spacer · HUD · band · bar · spacer. The band wants the portrait board+tray ratio and gives way
-   first when height is short; the spacers share what is left, a little more of it on top so the
-   tray sits low, where a thumb rests. */
+/* Top bar · spacer · HUD · band, down to the bottom safe area. The top bar (best score, menu
+   button) stays at the top of the screen; the score sits lower, just above the board. The band
+   wants the portrait board+tray ratio and gives way first when height is short. Spare height goes
+   3 : 2 to the spacer and the band; the renderer centres board + tray in the band, so the score
+   stays close above the board and the tray sits low, where a thumb rests. */
 .frame {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding: max(env(safe-area-inset-top), 8px) 10px max(env(safe-area-inset-bottom), 12px);
+  padding: max(env(safe-area-inset-top), 8px) 10px env(safe-area-inset-bottom);
   pointer-events: none;
 }
 
-.frame::before,
-.frame::after {
+.frame::before {
   content: "";
   flex: 3 1 0;
 }
 
-.frame::after {
-  flex-grow: 2;
+.topbar {
+  order: -1; /* above the spacer */
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+  margin-top: 4px;
+}
+
+.topbar__menu {
+  pointer-events: auto;
 }
 
 .band {
   position: relative;
-  flex: 0 1 auto;
+  flex: 2 1 auto;
   width: 100%;
   aspect-ratio: 1 / 1.42;
   min-height: 160px;
@@ -146,7 +156,7 @@ svg.i {
 
 /* ------------------------------------------------------------------------------------------------
    First paint: the empty board, drawn in CSS with the renderer's own geometry (js/render/layout.js
-   bandLayout + the frame and socket in renderer.js / sprites.js), so it is there before the
+   bandLayout + the frame and grid cell in renderer.js / sprites.js), so it is there before the
    modules load and the canvas lands exactly on top of it. It sits under the canvas and is removed
    once the canvas has drawn (ui.js). Canvas width = band width + the frame's 2 × 10px padding;
    band height = the free band the renderer is given. */
@@ -182,7 +192,7 @@ svg.i {
   content: "";
   position: absolute;
   inset: var(--f);
-  background: var(--socket) 0 0 / var(--cell) var(--cell) repeat;
+  background: var(--grid-cell) 0 0 / var(--cell) var(--cell) repeat;
 }
 
 @media (min-resolution: 1.5dppx) {
@@ -215,21 +225,16 @@ svg.i {
 }
 
 /* ------------------------------------------------------------------------------------------------
-   HUD: menu · score (best beneath) · stars. The combo pill has a reserved row, so it never moves
-   anything when it comes and goes. */
+   HUD: the score, centred above the board. The combo pill has a reserved row under it, so it never
+   moves anything when it comes and goes. */
 
 .hud {
   position: relative;
   flex: none;
   height: var(--hud-h);
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  justify-items: center;
   align-items: start;
-}
-
-.hud__menu {
-  justify-self: start;
-  pointer-events: auto;
 }
 
 .hud__score {
@@ -252,17 +257,29 @@ svg.i {
   animation: bump 300ms var(--ease-spring);
 }
 
+.score[data-size="xl"] {
+  font-size: 34px;
+  line-height: 1.4;
+}
+
+/* Best score to beat: top left, level with the menu button. */
 .best {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  font-size: 14px;
+  gap: 5px;
+  height: 48px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-mute);
   white-space: nowrap;
+  transform-origin: left center;
 }
 
 .best .i {
+  width: 20px;
+  height: 20px;
   color: var(--star);
 }
 
@@ -276,36 +293,6 @@ svg.i {
 
 .best.is-fresh {
   animation: pop 420ms var(--ease-spring);
-}
-
-.stars {
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 48px;
-  padding-right: 4px;
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-variant-numeric: tabular-nums;
-}
-
-#hud-stars-n {
-  width: 0.62em;
-}
-
-.stars .i {
-  font-size: 30px;
-  color: var(--star);
-  filter: drop-shadow(0 2px 0 var(--star-lip));
-}
-
-.stars.is-gain .i {
-  animation: pop 460ms var(--ease-spring);
-}
-
-.stars.is-spend .i {
-  animation: shrink 280ms ease;
 }
 
 .combo {
@@ -322,6 +309,7 @@ svg.i {
   color: var(--accent-ink);
   font-family: var(--font-display);
   font-size: 17px;
+  white-space: nowrap;
   box-shadow: 0 3px 0 var(--accent-lip);
   opacity: 0;
   transform: translateX(-50%) scale(0.7);
@@ -340,32 +328,6 @@ svg.i {
 .combo__left {
   display: inline-flex;
   gap: 3px;
-}
-
-/* At the multiplier cap the pill turns gold and says so: the number stops growing, the reward is
-   the badge. */
-.combo__max {
-  display: none;
-  margin-left: -3px;
-  font-family: var(--font-body);
-  font-weight: 900;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.combo.is-max {
-  background: var(--star);
-  color: var(--on-tile);
-  box-shadow: 0 3px 0 var(--star-lip);
-}
-
-.combo.is-max .combo__max {
-  display: inline;
-}
-
-.combo.is-max .combo__left i.is-on {
-  background: var(--on-tile);
 }
 
 .combo__left i {
@@ -431,142 +393,10 @@ svg.i {
   60% { transform: scale(1.2); }
 }
 
-@keyframes shrink {
-  40% { transform: scale(0.8); }
-}
-
 @keyframes combo-bump {
   0% { transform: translateX(-50%); }
   40% { transform: translateX(-50%) scale(1.2); }
   100% { transform: translateX(-50%); }
-}
-
-/* ------------------------------------------------------------------------------------------------
-   Power-up bar: two small, quiet buttons. They wake up (colour) only when affordable. */
-
-.bar {
-  position: relative;
-  flex: none;
-  height: var(--bar-h);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-}
-
-.pw {
-  pointer-events: auto;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  /* fixed width (in em of a fixed font size): the web-font swap cannot shift the bar */
-  width: 7.1em;
-  height: 44px;
-  padding: 0 8px 0 10px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--line), 0 3px 0 var(--line);
-  font-family: var(--font-display);
-  font-size: 18px;
-  transition: transform 80ms ease, box-shadow 80ms ease, opacity 160ms ease;
-}
-
-.pw:active {
-  transform: translateY(2px);
-  box-shadow: inset 0 0 0 2px var(--line), 0 1px 0 var(--line);
-}
-
-.pw > .i {
-  font-size: 20px;
-}
-
-#btn-hint > .i {
-  color: var(--tile-4);
-}
-
-#btn-swap > .i {
-  color: var(--tile-5);
-}
-
-.pw__cost {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  margin-left: 2px;
-  padding: 3px 6px 3px 7px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  font-size: 15px;
-  line-height: 1;
-}
-
-.pw__cost .i {
-  font-size: 14px;
-  color: var(--star);
-}
-
-.pw[aria-disabled="true"] {
-  opacity: 0.45;
-}
-
-.pw.is-nope {
-  animation: nope 320ms ease;
-}
-
-.pw.is-stuck {
-  opacity: 1;
-  box-shadow: inset 0 0 0 3px var(--star), 0 3px 0 var(--star-lip);
-  animation: stuck 900ms ease-in-out infinite;
-}
-
-.pw.is-active {
-  background: var(--ink);
-  color: var(--bg);
-  box-shadow: 0 3px 0 var(--ink-soft);
-}
-
-.pw.is-active .pw__cost {
-  display: none;
-}
-
-@keyframes nope {
-  25% { transform: translateX(-5px); }
-  50% { transform: translateX(5px); }
-  75% { transform: translateX(-3px); }
-}
-
-@keyframes stuck {
-  50% { transform: scale(1.08); }
-}
-
-/* One line of help, just above the bar: one-time tips, Swap mode, "why not". The coach's words
-   use the same look but sit on the board. */
-.tip {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  width: max-content;
-  max-width: 100%;
-  margin: 0;
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: var(--ink);
-  color: var(--bg);
-  font-size: 15px;
-  line-height: 1.25;
-  text-align: center;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
-  opacity: 0;
-  transform: translate(-50%, 6px);
-  transition: opacity 160ms ease, transform 220ms var(--ease-spring);
-}
-
-.tip.is-on {
-  opacity: 1;
-  transform: translate(-50%, 0);
 }
 
 /* First-game coach: a ghost of a tray piece glides to a good spot (positions come from the
@@ -579,13 +409,26 @@ svg.i {
 }
 
 .coach__text {
+  position: absolute;
   z-index: 1;
-  bottom: auto;
+  width: max-content;
   max-width: 90%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  opacity: 0;
   transform: translate(-50%, -50%) scale(0.9);
+  transition: opacity 160ms ease, transform 220ms var(--ease-spring);
 }
 
 .coach__text.is-on {
+  opacity: 1;
   transform: translate(-50%, -50%);
 }
 
@@ -612,8 +455,8 @@ svg.i {
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Wide windows (phones in landscape, desktops): the board takes the full height and the HUD and
-   bar move into the side gutters, so the stage insets are just the safe areas. */
+   Wide windows (phones in landscape, desktops): the board takes the full height and the HUD moves
+   into the left gutter, so the stage insets are just the safe areas. */
 
 @media (min-aspect-ratio: 17/10) {
   .col {
@@ -621,24 +464,27 @@ svg.i {
     /* board + tray cluster (~0.92 × height) plus a gutter each side, so the HUD stays near */
     max-width: calc(92dvh + 400px);
   }
-  .frame::before,
-  .frame::after {
+  .frame::before {
     display: none;
   }
   .band {
     flex: 1 1 auto;
     aspect-ratio: auto;
   }
-  .hud,
-  .bar {
+  /* The top bar spans the window over both gutters; the score column hangs under the best. */
+  .topbar {
+    position: absolute;
+    top: max(env(safe-area-inset-top), 12px);
+    left: 12px;
+    right: 12px;
+    margin: 0;
+  }
+  .hud {
     position: absolute;
     width: var(--side);
     height: auto;
-  }
-  .hud {
-    top: max(env(safe-area-inset-top), 12px);
+    top: calc(max(env(safe-area-inset-top), 12px) + 56px);
     left: 12px;
-    grid-template-columns: auto;
     justify-items: start;
     row-gap: 10px;
   }
@@ -652,9 +498,6 @@ svg.i {
     height: auto;
     font-size: clamp(30px, (50cqw - 31dvh - 24px) / 3.6, 46px);
   }
-  .stars {
-    justify-self: start;
-  }
   .combo {
     position: relative;
     left: 0;
@@ -666,31 +509,15 @@ svg.i {
     transform: none;
     animation: none;
   }
-  .bar {
-    right: 12px;
-    bottom: max(env(safe-area-inset-bottom), 12px);
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 12px;
-  }
-  .tip {
-    left: auto;
-    right: 0;
-    transform: translateY(6px);
-    width: auto;
-  }
-  .tip.is-on {
-    transform: none;
-  }
-  /* The left gutter's free space under the HUD column holds the Daily chip; the right gutter's
-     top (the bar is at its bottom) holds the toasts. */
+  /* The left gutter's free space under the HUD column holds the Daily chip; the right gutter,
+     under the menu button, holds the toasts. */
   .daily-chip {
     top: calc(100% + 10px);
     bottom: auto;
   }
   .hud .toasts {
     position: fixed;
-    top: max(env(safe-area-inset-top), 12px);
+    top: calc(max(env(safe-area-inset-top), 12px) + 56px);
     right: calc(env(safe-area-inset-right) + 12px);
     left: auto;
     /* the free gutter right of the board (see .score above), never wider than the HUD column */
@@ -707,14 +534,18 @@ svg.i {
 
 @media (max-height: 640px) and (max-aspect-ratio: 17/10) {
   .game {
-    --hud-h: 84px;
+    --hud-h: 76px;
   }
   .score {
     height: 40px;
     font-size: 38px;
   }
-  .best {
-    height: 18px;
+  .score[data-size="xl"] {
+    font-size: 30px;
+    line-height: 1.3;
+  }
+  .toasts {
+    top: 42px;
   }
 }
 
@@ -797,22 +628,22 @@ svg.i {
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Toasts (trophies): one at a time, in the HUD's lower row: under the menu button, the score and
-   the stars, above the board's frame. They cover the best line, the combo pill and the Daily chip
-   for a moment (those fade out meanwhile; the canvas shows the combo too) and never take a touch. */
+   Toasts (trophies and one-line messages): one at a time, in the HUD's lower row: under the menu
+   button and the score, above the board's frame. They cover the best line, the combo pill and the
+   Daily chip for a moment (those fade out meanwhile; the canvas shows the combo too) and never take
+   a touch. */
 
 .toasts {
   position: absolute;
   z-index: 3;
   left: 0;
   right: 0;
-  top: 54px;
+  top: 50px;
   display: flex;
   justify-content: center;
   pointer-events: none;
 }
 
-.hud.has-toast .best,
 .hud.has-toast .combo,
 .hud.has-toast .daily-chip {
   opacity: 0;
@@ -834,6 +665,10 @@ svg.i {
   white-space: nowrap;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
   animation: toast-in 280ms var(--ease-spring) both;
+}
+
+.toast--text {
+  padding: 0 14px;
 }
 
 .toast span {

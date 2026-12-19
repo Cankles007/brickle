@@ -1,5 +1,5 @@
 // Pitch helpers. Everything Brickle plays lives on one C major pentatonic scale, so any sounds that
-// overlap (a clear figure, a combo flourish, stars, the music) are consonant with each other.
+// overlap (a clear figure, a combo flourish, the music) are consonant with each other.
 
 export const ROOT_MIDI = 60; // C4; scale index 0
 export const PENTATONIC = [0, 2, 4, 7, 9]; // C D E G A

@@ -8,9 +8,6 @@ import { isPlainObject, toCount, toTime } from './util.js';
 import { nextStreak, effectiveStreak } from './records.js';
 import { addDays } from './daily.js';
 
-/** Mirrors core's MAX_STARS (kept local so meta does not depend on core being loaded). */
-const MAX_STARS = 9;
-
 /**
  * @typedef {{ id: string, title: string, desc: string, icon: string, counter: string, target: number,
  *             progress?: boolean }} AchievementDef
@@ -23,9 +20,6 @@ export const ACHIEVEMENTS = [
   // First steps
   { id: 'first-clear', title: 'Squeaky Clean', desc: 'Clear your very first line.', icon: '🧽', counter: 'lines', target: 1 },
   { id: 'first-combo', title: 'Double Bubble', desc: 'Clear lines on two moves in a row.', icon: '💫', counter: 'bestCombo', target: 2 },
-  { id: 'first-star', title: 'Star Catcher', desc: 'Clear a starred tile to grab a star.', icon: '⭐', counter: 'stars', target: 1 },
-  { id: 'switcheroo', title: 'Switcheroo', desc: 'Use a Swap to trade a piece.', icon: '🔄', counter: 'swaps', target: 1 },
-  { id: 'bright-idea', title: 'Bright Idea', desc: 'Ask for a Hint.', icon: '💡', counter: 'hints', target: 1 },
   { id: 'daily-first', title: 'Puzzle of the Day', desc: 'Finish a Daily game.', icon: '📅', counter: 'dailyGames', target: 1 },
   // Skill
   { id: 'hat-trick', title: 'Hat Trick', desc: 'Clear 3 lines with one piece.', icon: '🎩', counter: 'maxLines', target: 3 },
@@ -33,14 +27,10 @@ export const ACHIEVEMENTS = [
   { id: 'combo-5', title: 'On a Roll', desc: 'Reach a combo of 5.', icon: '🔥', counter: 'bestCombo', target: 5, progress: true },
   { id: 'combo-10', title: 'Comet Tail', desc: 'Reach a combo of 10.', icon: '☄️', counter: 'bestCombo', target: 10, progress: true },
   { id: 'all-clear', title: 'Clean Sweep', desc: 'Empty the whole board.', icon: '✨', counter: 'allClears', target: 1 },
-  { id: 'escape', title: 'Escape Artist', desc: 'Get unstuck with a Swap.', icon: '🗝️', counter: 'escapes', target: 1 },
   { id: 'score-1k', title: 'Thousand Club', desc: 'Score 1,000 points in one game.', icon: '🥉', counter: 'bestScore', target: 1000, progress: true },
   { id: 'score-5k', title: 'High Flyer', desc: 'Score 5,000 points in one game.', icon: '🥈', counter: 'bestScore', target: 5000, progress: true },
   { id: 'score-10k', title: 'Sky High', desc: 'Score 10,000 points in one game.', icon: '🥇', counter: 'bestScore', target: 10000, progress: true },
   // Collection
-  { id: 'pocketful', title: 'Pocketful of Stars', desc: 'Hold 9 stars at once.', icon: '🌟', counter: 'maxStarsHeld', target: MAX_STARS, progress: true },
-  { id: 'star-jar', title: 'Star Jar', desc: 'Collect 50 stars.', icon: '🍯', counter: 'stars', target: 50, progress: true },
-  { id: 'swap-shop', title: 'Swap Shop', desc: 'Use 25 Swaps.', icon: '🛍️', counter: 'swaps', target: 25, progress: true },
   { id: 'tidy-champ', title: 'Tidy Champion', desc: 'Empty the whole board 5 times.', icon: '🏆', counter: 'allClears', target: 5, progress: true },
   // Habit
   { id: 'warming-up', title: 'Warming Up', desc: 'Finish 10 games.', icon: '🎮', counter: 'games', target: 10, progress: true },
@@ -50,8 +40,8 @@ export const ACHIEVEMENTS = [
   { id: 'streak-7', title: 'Rainbow Week', desc: 'Finish the Daily 7 days in a row.', icon: '🌈', counter: 'bestStreak', target: 7, progress: true },
 ];
 
-export const COUNTERS = ['lines', 'bestCombo', 'maxLines', 'stars', 'maxStarsHeld', 'allClears', 'swaps',
-  'hints', 'escapes', 'games', 'dailyGames', 'bestScore', 'bestStreak'];
+export const COUNTERS = ['lines', 'bestCombo', 'maxLines', 'allClears', 'games', 'dailyGames', 'bestScore',
+  'bestStreak'];
 
 const DEF_BY_ID = new Map(ACHIEVEMENTS.map((d) => [d.id, d]));
 
@@ -73,7 +63,8 @@ export function sanitizeAchievements(raw) {
   if (!isPlainObject(raw)) return out;
   if (isPlainObject(raw.unlocked)) {
     for (const id of Object.keys(raw.unlocked)) {
-      // Unknown ids are kept so a newer version's achievements survive a round-trip through this one.
+      // Ids this version does not define are kept but never shown, counted or unlocked, so a newer
+      // version's achievements survive a round-trip through this one.
       if (typeof id !== 'string' || id.length > 64) continue;
       const at = toTime(raw.unlocked[id]);
       out.unlocked[id] = at ?? 1;
@@ -152,15 +143,11 @@ export function describe(def, data) {
 const NONE = Object.freeze([]);
 
 /**
- * Event engine. Holds per-game transient state (was the player stuck?) and mutates `data` in
- * place through the accessors so the owner can persist it.
+ * Event engine. Mutates `data` in place through the accessors so the owner can persist it.
  * @param {{ getData(): AchievementData, persist(data: AchievementData): void, getRecords(): object,
  *           now(): number, todayKey(): string, seedFor(k: string): number }} deps
  */
 export function createAchievementEngine(deps) {
-  let lastState = null;
-  let stuck = false;
-
   function dailyKeyFor(state) {
     const today = deps.todayKey();
     if (!state || typeof state.seed !== 'number') return today;
@@ -172,10 +159,6 @@ export function createAchievementEngine(deps) {
   /** @returns {Achievement[]} newly unlocked */
   function handleEvents(events, state) {
     if (!Array.isArray(events) || events.length === 0) return NONE;
-    if (state && state !== lastState) {
-      lastState = state;
-      stuck = !!state.stuck;
-    }
     const data = deps.getData();
     const c = data.counters;
     let dirty = false; // must be persisted now
@@ -197,26 +180,8 @@ export function createAchievementEngine(deps) {
           if (bump('maxLines', ev.lines)) dirty = true;
           if (bump('bestCombo', ev.combo)) dirty = true;
           break;
-        case 'stars':
-          add('stars', ev.collected);
-          if (bump('maxStarsHeld', ev.total)) dirty = true;
-          break;
         case 'allClear':
           add('allClears', 1);
-          break;
-        case 'swap':
-          add('swaps', 1);
-          if (stuck) add('escapes', 1);
-          stuck = false;
-          break;
-        case 'hint':
-          add('hints', 1);
-          break;
-        case 'stuck':
-          stuck = true;
-          break;
-        case 'placed':
-          stuck = false;
           break;
         case 'score':
           if (bump('bestScore', ev.score)) soft = true;
@@ -234,7 +199,6 @@ export function createAchievementEngine(deps) {
             const s = nextStreak(r.lastDailyKey, r.dayStreak, dailyKeyFor(state));
             bump('bestStreak', s.dayStreak);
           }
-          stuck = false;
           dirty = true;
           break;
         }

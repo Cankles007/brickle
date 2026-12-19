@@ -2,7 +2,7 @@
 // No DOM access, so these run (and are unit-tested) in Node.
 
 /** @typedef {{ placed: number, cellsPlaced: number, lines: number, clears: number, bestCombo: number,
- *              maxLines: number, stars: number, swaps: number, hints: number, allClears: number }} Stats */
+ *              maxLines: number, allClears: number }} Stats */
 
 const clamp01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t);
 
@@ -127,7 +127,7 @@ export function milestoneCrossed(prev, next) {
   return hit;
 }
 
-/** "1 star" / "3 stars". */
+/** "1 line" / "3 lines". */
 export function plural(n, one, many = one + 's') {
   return `${formatNumber(n)} ${Math.abs(n) === 1 ? one : many}`;
 }
@@ -143,20 +143,6 @@ export function savedScore(saved) {
   const candidates = [saved.score, saved.game && saved.game.score, saved.game && saved.game.state && saved.game.state.score, saved.state && saved.state.score];
   for (const c of candidates) if (Number.isFinite(c)) return c;
   return null;
-}
-
-/**
- * The combo pill's text. Points use min(combo, cap) (core COMBO_CAP), so the pill never shows more;
- * at the cap it says so.
- * @param {number} combo
- * @param {number} cap
- * @returns {{ text: string, max: boolean }}
- */
-export function comboLabel(combo, cap) {
-  const c = Math.max(0, Math.floor(Number(combo) || 0));
-  const k = Math.max(1, Math.floor(Number(cap) || 0)) || Infinity;
-  const shown = Math.min(c, k);
-  return { text: `×${shown}`, max: c >= k };
 }
 
 /**
