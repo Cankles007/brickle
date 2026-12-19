@@ -992,14 +992,20 @@ export function createRenderer({ canvas, getState, getSettings, maxDpr }) {
     }
     g.globalAlpha = alpha;
     const white = flash > 0 ? sprites.tile(HUE_WHITE, 0, px) : null;
+    // Every square's edges land on device pixels and a neighbour starts exactly where this one
+    // ends, so a shape never shows a hairline between its squares, whatever its size or position.
+    const ox = cx + (x - cx) * scale;
+    const oy = cy + (y - cy) * scale;
     for (let i = 0; i < cells.length; i++) {
-      const tx = cx + (x + cells[i][1] * cell - cx) * scale;
-      const ty = cy + (y + cells[i][0] * cell - cy) * scale;
-      if (g === ctx && culled(tx, ty, sc, sc)) continue;
-      g.drawImage(sprites.tile(hue, i === piece.star ? 1 : 0, px), tx, ty, sc, sc);
+      const tx = Math.round((ox + cells[i][1] * sc) * dpr) / dpr;
+      const ty = Math.round((oy + cells[i][0] * sc) * dpr) / dpr;
+      const tw = Math.round((ox + (cells[i][1] + 1) * sc) * dpr) / dpr - tx;
+      const th = Math.round((oy + (cells[i][0] + 1) * sc) * dpr) / dpr - ty;
+      if (g === ctx && culled(tx, ty, tw, th)) continue;
+      g.drawImage(sprites.tile(hue, i === piece.star ? 1 : 0, px), tx, ty, tw, th);
       if (white) {
         g.globalAlpha = alpha * flash;
-        g.drawImage(white, tx, ty, sc, sc);
+        g.drawImage(white, tx, ty, tw, th);
         g.globalAlpha = alpha;
       }
     }
