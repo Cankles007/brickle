@@ -408,3 +408,30 @@ test('#5 an old backup code carrying the retired settings still imports', async 
   assert.deepEqual(m.settings.get(), { sfx: false, music: true, haptics: true, theme: 'day' });
   assert.equal(m.records.bestFor('classic'), 1200);
 });
+
+// ---- 6. a best score the records missed (2026-12-19) ------------------------------------------
+
+test('#6 restoreBest raises the Classic best without counting a game, and never lowers it', async () => {
+  const dev = device();
+  const m = await boot(dev);
+  m.records.recordGame({ mode: 'classic', score: 500, stats: {} });
+  assert.equal(m.records.restoreBest(46000), true);
+  assert.equal(m.records.bestFor('classic'), 46000);
+  assert.equal(m.records.get().classic.games, 1, 'no game counted');
+  assert.equal(m.records.get().classic.totalScore, 500);
+  for (const bad of [100, 46000, -5, NaN, 'x', Infinity, 2 ** 60]) assert.equal(m.records.restoreBest(bad), false, String(bad));
+  assert.equal(m.records.bestFor('classic'), 46000);
+  await m.saves.flush();
+  assert.equal((await boot(dev)).records.bestFor('classic'), 46000, 'survives a relaunch');
+});
+
+test('#6 the trophy counter keeps the highest score of a game that was never recorded', async () => {
+  const dev = device();
+  const m = await boot(dev);
+  const state = { mode: 'classic', score: 46000 };
+  m.achievements.handleEvents([{ type: 'score', score: 46000 }, { type: 'cleared', lines: 1, combo: 1 }], state);
+  assert.equal(m.achievements.bestScore(), 46000);
+  assert.equal(m.records.bestFor('classic'), 0, 'the records only hear of finished games');
+  await m.saves.flush();
+  assert.equal((await boot(dev)).achievements.bestScore(), 46000, 'and it is on disk');
+});

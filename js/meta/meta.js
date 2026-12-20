@@ -217,6 +217,19 @@ export async function createMeta(opts = {}) {
       store.set(KEYS.records, records);
       return result;
     },
+    /**
+     * Raise the Classic best to a score the player is known to have reached, without counting a
+     * game. Never lowers it. Returns true when the best changed.
+     */
+    restoreBest(score) {
+      const n = Math.floor(Number(score));
+      if (!Number.isSafeInteger(n) || n <= records.classic.best) return false;
+      const next = sanitizeRecords(records);
+      next.classic.best = n;
+      records = next;
+      store.set(KEYS.records, records);
+      return true;
+    },
   };
 
   // ---- achievements ------------------------------------------------------------------------
@@ -231,6 +244,8 @@ export async function createMeta(opts = {}) {
   const achievementsApi = {
     all: () => ACHIEVEMENTS.map((def) => describe(def, achData)),
     handleEvents: (events, state) => engine.handleEvents(events, state),
+    /** Highest score ever seen in any game of either mode, finished or not. */
+    bestScore: () => (achData && achData.counters && achData.counters.bestScore) || 0,
   };
 
   // ---- daily -------------------------------------------------------------------------------

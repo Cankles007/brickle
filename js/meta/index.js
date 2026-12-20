@@ -13,8 +13,10 @@
  *   records: { get(): Records, bestFor(mode: 'classic'|'daily', dateKey?: string): number,
  *              recordGame(g: { mode: 'classic'|'daily', score: number, stats?: object, dateKey?: string }):
  *                { isBest: boolean, previousBest: number, best: number, first: boolean,
- *                  bestEver?: number, previousBestEver?: number, isBestEver?: boolean } },
- *   achievements: { all(): Achievement[], handleEvents(events: object[], state: object|null): Achievement[] },
+ *                  bestEver?: number, previousBestEver?: number, isBestEver?: boolean },
+ *              restoreBest(score: number): boolean },
+ *   achievements: { all(): Achievement[], handleEvents(events: object[], state: object|null): Achievement[],
+ *                   bestScore(): number },
  *   daily: { todayKey(): string, seedFor(dateKey: string): number, playedToday(): boolean },
  *   backup: { exportCode(): string, importCode(code: string): { ok: boolean, error?: string } },
  *   storage: { status(): object },

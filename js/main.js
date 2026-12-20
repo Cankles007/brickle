@@ -117,16 +117,19 @@ async function boot() {
     safe(() => audio.handleEvents(events));
     safe(() => ui.handleEvents(events, state));
 
-    const unlocked = safe(() => meta.achievements.handleEvents(events, state));
-    if (unlocked && unlocked.length) {
-      safe(() => audio.play('achievement'));
-      for (const a of unlocked) {
-        wonThisGame.push(a);
-        safe(() => ui.toast(a.title, { kind: 'achievement', achievement: a }));
-      }
-    }
+    announce(safe(() => meta.achievements.handleEvents(events, state)));
 
     if (over) onGameOver(over, record);
+  }
+
+  /** Trophies just unlocked: a sound, a toast each, and a place on the results sheet. */
+  function announce(unlocked) {
+    if (!unlocked || !unlocked.length) return;
+    safe(() => audio.play('achievement'));
+    for (const a of unlocked) {
+      wonThisGame.push(a);
+      safe(() => ui.toast(a.title, { kind: 'achievement', achievement: a }));
+    }
   }
 
   function recordFinished(event) {
@@ -199,6 +202,42 @@ async function boot() {
     setTimeout(maybeApplyUpdate, 0);
   }
 
+  /**
+   * The Classic game in progress is being given up for a new one. It counts like a finished game:
+   * its score and stats go to the records and trophies, so a best score is never lost by starting
+   * over, and its save is removed so the same game cannot come back and be counted twice.
+   */
+  function endClassicInProgress() {
+    let state = null;
+    if (game && game.state.mode === 'classic') {
+      if (game.state.status === 'playing') state = game.state;
+    } else {
+      const saved = loadSaved('classic');
+      if (saved) state = saved.game.state;
+    }
+    if (!state || !state.stats || !(state.stats.placed > 0)) return;
+    const ended = { type: 'gameOver', score: state.score, stats: { ...state.stats } };
+    safe(() => meta.records.recordGame({ mode: 'classic', score: ended.score, stats: ended.stats }));
+    const unlocked = safe(() => meta.achievements.handleEvents([ended], state));
+    safe(() => meta.saves.clear('classic'));
+    return unlocked;
+  }
+
+  /**
+   * A best score the trophies saw but the records never got. Earlier versions threw away a game
+   * ended from the menu without recording its score; the trophy counter still holds the highest
+   * score reached. That counter covers both modes and games still being played, so it is used only
+   * when no recorded score and no game in progress accounts for it.
+   */
+  function recoverLostBest() {
+    const seen = meta.achievements.bestScore();
+    const r = meta.records.get();
+    let known = r.classic.best;
+    for (const key of Object.keys(r.daily)) known = Math.max(known, r.daily[key].best);
+    for (const mode of MODES) known = Math.max(known, scoreIn(meta.saves.load(mode)));
+    if (seen > known) meta.records.restoreBest(seen);
+  }
+
   function startFresh(mode) {
     if (mode === 'daily') {
       const key = meta.daily.todayKey();
@@ -252,9 +291,14 @@ async function boot() {
   const actions = {
     /** Classic: always a new game. Daily: today's puzzle, continued if it is unfinished. */
     start(mode) {
-      saveNow();
-      if (mode === 'daily') continueMode('daily');
-      else startFresh('classic');
+      if (mode === 'daily') {
+        continueMode('daily');
+        return;
+      }
+      if (game && game.state.mode !== 'classic') saveNow(); // the Daily on screen is kept
+      const unlocked = endClassicInProgress();
+      startFresh('classic');
+      announce(unlocked);
     },
     continueMode,
     /** Back to the board: the game in memory, or the most recent save when there is none. */
@@ -265,7 +309,10 @@ async function boot() {
     },
     /** Same mode again (Play again on the results sheet). */
     restart() {
-      startFresh(game ? game.state.mode : 'classic');
+      const mode = game ? game.state.mode : 'classic';
+      const unlocked = mode === 'classic' ? endClassicInProgress() : null;
+      startFresh(mode);
+      announce(unlocked);
     },
     /** The menu is opening: drop any drag and make sure the game is on disk. */
     pause() {
@@ -403,6 +450,7 @@ async function boot() {
 
   renderer.start();
   handleResize();
+  safe(recoverLostBest);
   resumeLatest();
 
   // Not needed for the first frame: the service worker shell loads after it.
@@ -442,6 +490,13 @@ async function boot() {
 function placedIn(saved) {
   const stats = saved && saved.game && (saved.game.stats || (saved.game.state && saved.game.state.stats));
   const n = (stats && stats.placed) ?? (saved && saved.game && saved.game.turn);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** The score of a stored save (0 when there is none). */
+function scoreIn(saved) {
+  const g = saved && saved.game;
+  const n = g && (g.score ?? (g.state && g.state.score));
   return Number.isFinite(n) ? n : 0;
 }
 

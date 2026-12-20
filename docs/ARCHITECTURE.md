@@ -46,6 +46,11 @@ HUD and trophies react. A failure in any of those cannot cost a move.
 Launch goes straight to the board: the most recent unfinished game, otherwise a new Classic game.
 The pause button opens the one menu.
 
+A Classic game given up from the menu (New game) counts like a finished one: its score and stats
+are recorded and its save removed, so starting over never loses a best score. At launch, a best
+score that the trophy counters hold but the records lack is restored (older versions dropped the
+score of a game ended from the menu).
+
 ## Saving
 
 Every move is written synchronously to `localStorage` and mirrored to IndexedDB. On load the
